@@ -40,16 +40,51 @@ func TestWriteAcknowledgments(t *testing.T) {
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming' AND sync_state = 'quorum'
 	`)
 
+	client := mongoClient(t, primaryURL)
+	db := client.Database("parrotdb_lab")
+
+	err := db.RunCommand(ctx, bson.D{
+		{Key: "create", Value: "invalid_policy"},
+		{Key: "durability", Value: "best-effort"},
+	}).Err()
+	require.Error(t, err)
+	collections, err := db.ListCollectionNames(ctx, bson.D{{Key: "name", Value: "invalid_policy"}})
+	require.NoError(t, err)
+	require.Empty(t, collections)
+	require.NoError(t, db.CreateCollection(ctx, "default_writes"))
+	insert(t, ctx, db.Collection("default_writes"), "before-policy-table")
+
 	policies := map[string]string{
 		"local_writes":  "local",
-		"quorum_writes": "remote_apply",
+		"quorum_writes": "quorum",
 	}
-	collections := make(map[string]*mongo.Collection, len(policies))
 	for name, policy := range policies {
-		collections[name] = collection(t, primaryURL, policy, name)
+		require.NoError(t, db.RunCommand(ctx, bson.D{
+			{Key: "create", Value: name},
+			{Key: "durability", Value: policy},
+		}).Err())
 	}
-	local := collections["local_writes"]
-	quorum := collections["quorum_writes"]
+	var storedPolicy string
+	require.NoError(t, primary.QueryRow(ctx, `
+		SELECT durability FROM public.parrotdb_collection_durability
+		WHERE database_name = 'parrotdb_lab' AND collection_name = 'quorum_writes'
+	`).Scan(&storedPolicy))
+	require.Equal(t, "quorum", storedPolicy)
+
+	admin := client.Database("admin")
+	require.NoError(t, admin.RunCommand(ctx, bson.D{
+		{Key: "renameCollection", Value: "parrotdb_lab.quorum_writes"},
+		{Key: "to", Value: "parrotdb_lab.quorum_renamed"},
+	}).Err())
+	require.NoError(t, primary.QueryRow(ctx, `
+		SELECT durability FROM public.parrotdb_collection_durability
+		WHERE database_name = 'parrotdb_lab' AND collection_name = 'quorum_renamed'
+	`).Scan(&storedPolicy))
+	require.Equal(t, "quorum", storedPolicy)
+
+	local := db.Collection("local_writes")
+	quorum := db.Collection("quorum_renamed")
+	defaultCollection := db.Collection("default_writes")
 
 	insert(t, ctx, local, "warmup-local")
 	insert(t, ctx, quorum, "warmup-quorum")
@@ -70,12 +105,30 @@ func TestWriteAcknowledgments(t *testing.T) {
 	`)
 	t.Logf("quorum collection acknowledged with replica A stopped: %s", insert(t, ctx, quorum, "one-replica"))
 
+	_, err = quorum.InsertOne(ctx, bson.D{{Key: "phase", Value: "write-paths"}})
+	require.NoError(t, err)
+	_, err = quorum.UpdateOne(ctx,
+		bson.D{{Key: "phase", Value: "write-paths"}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "updated", Value: true}}}},
+	)
+	require.NoError(t, err)
+	err = quorum.FindOneAndUpdate(ctx,
+		bson.D{{Key: "phase", Value: "write-paths"}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "findAndModify", Value: true}}}},
+	).Err()
+	require.NoError(t, err)
+	_, err = quorum.DeleteOne(ctx, bson.D{{Key: "phase", Value: "write-paths"}})
+	require.NoError(t, err)
+
 	stopReplica(t, ctx, project, root, "replica-b")
 	waitFor(t, ctx, primary, `
 		SELECT count(*) = 0 FROM pg_stat_replication
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming'
 	`)
-	t.Logf("local collection acknowledged with both replicas stopped: %s", insert(t, ctx, local, "both-replicas-stopped"))
+	t.Logf("default collection acknowledged with both replicas stopped: %s",
+		insert(t, ctx, defaultCollection, "both-replicas-stopped-default"))
+	t.Logf("local collection acknowledged with both replicas stopped: %s",
+		insert(t, ctx, local, "both-replicas-stopped"))
 
 	doc := bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "both-replicas-stopped-quorum"}}
 	result := make(chan error, 1)
@@ -107,6 +160,28 @@ func TestWriteAcknowledgments(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("quorum insert did not complete after replica B restarted")
 	}
+
+	require.NoError(t, db.RunCommand(ctx, bson.D{{Key: "drop", Value: "quorum_renamed"}}).Err())
+	var policyCount int
+	err = primary.QueryRow(ctx, `
+		SELECT count(*) FROM public.parrotdb_collection_durability
+		WHERE database_name = 'parrotdb_lab' AND collection_name = 'quorum_writes'
+	`).Scan(&policyCount)
+	require.NoError(t, err)
+	require.Zero(t, policyCount)
+
+	dropDB := client.Database("parrotdb_policy_cleanup")
+	require.NoError(t, dropDB.RunCommand(ctx, bson.D{
+		{Key: "create", Value: "collection"},
+		{Key: "durability", Value: "quorum"},
+	}).Err())
+	require.NoError(t, dropDB.RunCommand(ctx, bson.D{{Key: "dropDatabase", Value: 1}}).Err())
+	err = primary.QueryRow(ctx, `
+		SELECT count(*) FROM public.parrotdb_collection_durability
+		WHERE database_name = 'parrotdb_policy_cleanup'
+	`).Scan(&policyCount)
+	require.NoError(t, err)
+	require.Zero(t, policyCount)
 }
 
 func connect(t *testing.T, ctx context.Context, dsn string) *pgx.Conn {
@@ -122,13 +197,14 @@ func connect(t *testing.T, ctx context.Context, dsn string) *pgx.Conn {
 	return conn
 }
 
-func collection(t *testing.T, primaryURL, policy, name string) *mongo.Collection {
+func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
 	t.Helper()
 	u, err := url.Parse(primaryURL)
 	require.NoError(t, err)
 	q := u.Query()
-	q.Set("synchronous_commit", policy)
+	q.Set("synchronous_commit", "local")
 	q.Set("pool_min_conns", "0")
+	q.Set("pool_max_conns", "1")
 	u.RawQuery = q.Encode()
 
 	disabled := false
@@ -157,7 +233,7 @@ func collection(t *testing.T, primaryURL, policy, name string) *mongo.Collection
 		defer cancel()
 		require.NoError(t, client.Disconnect(ctx))
 	})
-	return client.Database("parrotdb_lab").Collection(name)
+	return client
 }
 
 func insert(t *testing.T, ctx context.Context, coll *mongo.Collection, phase string) time.Duration {

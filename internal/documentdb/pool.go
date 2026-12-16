@@ -16,6 +16,7 @@ package documentdb
 
 import (
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,8 @@ type Pool struct {
 	l      *slog.Logger
 	tracer *tracer
 	token  *resource.Token
+
+	durabilityTableExists atomic.Bool
 }
 
 // NewPool creates a new pool of PostgreSQL connections.

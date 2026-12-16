@@ -50,6 +50,10 @@ func (h *Handler) msgDropDatabase(connCtx context.Context, req *middleware.Reque
 		return nil, lazyerrors.Error(err)
 	}
 
+	if err = h.p.DeleteDatabaseDurability(connCtx, dbName); err != nil {
+		return nil, lazyerrors.Error(err)
+	}
+
 	return middleware.ResponseDoc(req, wirebson.MustDocument(
 		"ok", float64(1),
 	))

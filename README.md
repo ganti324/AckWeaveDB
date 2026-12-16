@@ -1,9 +1,24 @@
 # ParrotDB
 
-ParrotDB is an experimental fork of FerretDB for testing distributed database trade-offs.
-The [replication lab](lab/replication/README.md) compares local and quorum write acknowledgments
-through the same MongoDB driver and PostgreSQL + DocumentDB cluster.
-It is not a production database or a new consensus engine.
+ParrotDB is an experimental FerretDB fork exploring per-collection durability trade-offs; it is not
+production-ready.
+Collections can opt into primary-local or PostgreSQL synchronous-replica acknowledgments:
+
+```javascript
+db.runCommand({ create: "orders", durability: "quorum" });
+```
+
+`durability` is a ParrotDB extension, not a MongoDB option. `local` acknowledges after the primary
+flushes its WAL; `quorum` uses PostgreSQL `synchronous_commit=remote_apply` and waits for PostgreSQL's
+configured synchronous standby policy. The first collection using this option creates a metadata table
+in PostgreSQL's `public` schema, so the PostgreSQL role needs permission to create tables there.
+
+The setting is enforced for insert, update, delete, and find-and-modify commands. It is not yet applied
+to write stages in aggregation pipelines, and does not provide MongoDB `writeConcern`, automatic
+primary failover, sharding, or a new consensus protocol. A configured synchronous standby is required
+for `quorum` to add a remote acknowledgment. Set the policy when creating a collection; changing it
+later is not yet supported. All ParrotDB instances sharing this PostgreSQL database need access to the
+metadata table. See the [replication lab](lab/replication/README.md) for a reproducible failure test.
 
 ## Upstream: FerretDB
 

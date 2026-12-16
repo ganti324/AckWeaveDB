@@ -61,12 +61,23 @@ func (h *Handler) msgCreate(connCtx context.Context, req *middleware.Request) (*
 		return nil, mongoerrors.NewWithArgument(mongoerrors.ErrInvalidNamespace, msg, command)
 	}
 
+	durability, err := parseDurability(doc)
+	if err != nil {
+		return nil, err
+	}
+
 	err = h.p.WithConn(func(conn *pgx.Conn) error {
 		_, err = documentdb_api.CreateCollection(connCtx, conn, h.L, dbName, collectionName)
 		return err
 	})
 	if err != nil {
 		return nil, lazyerrors.Error(err)
+	}
+
+	if durability != "" {
+		if err = h.p.SetCollectionDurability(connCtx, dbName, collectionName, durability); err != nil {
+			return nil, lazyerrors.Error(err)
+		}
 	}
 
 	return middleware.ResponseDoc(req, wirebson.MustDocument(

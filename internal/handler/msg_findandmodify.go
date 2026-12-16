@@ -40,9 +40,14 @@ func (h *Handler) msgFindAndModify(connCtx context.Context, req *middleware.Requ
 		return nil, err
 	}
 
+	collectionName, err := getRequiredParam[string](doc, doc.Command())
+	if err != nil {
+		return nil, err
+	}
+
 	var res wirebson.RawDocument
 
-	err = h.p.WithConn(func(conn *pgx.Conn) error {
+	err = h.p.WithCollectionWrite(connCtx, dbName, collectionName, func(conn *pgx.Conn) error {
 		res, _, err = documentdb_api.FindAndModify(connCtx, conn, h.L, dbName, req.DocumentRaw())
 		return err
 	})
