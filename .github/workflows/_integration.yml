@@ -117,7 +117,7 @@ jobs:
           retention-days: 3
 
       - name: Upload coverage information to codecov
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         uses: codecov/codecov-action@v5
         with:
           files: ./integration/integration-${{ inputs.task }}.txt
@@ -127,7 +127,7 @@ jobs:
           verbose: true
 
       - name: Upload coverage information to coveralls
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         uses: coverallsapp/github-action@v2
         with:
           file: ./integration/integration-${{ inputs.task }}.txt
@@ -135,14 +135,14 @@ jobs:
           parallel: true
 
       - name: Convert test results to JUnit XML format
-        if: always() && !inputs.skip_flaky_check
+        if: always() && github.repository == 'FerretDB/FerretDB' && !inputs.skip_flaky_check
         run: >
           ./bin/go-junit-report -parser=gojson
           -in ./integration/*.json.tmp
           -out ./integration/${{ inputs.task }}.xml
 
       - name: Upload test results to Codecov
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB' && !inputs.skip_flaky_check
         uses: codecov/test-results-action@v1
         with:
           flags: integration,${{ inputs.task }},${{ inputs.task }}-${{ inputs.shard_index }}

@@ -31,7 +31,8 @@ func (h *Handler) authorizeApplication(ctx context.Context, doc *wirebson.Docume
 	var admin, read, write bool
 
 	err := h.p.WithConn(func(conn *pgx.Conn) error {
-		return conn.QueryRow(ctx, `
+		return conn.QueryRow(
+			ctx, `
 			SELECT login.rolsuper,
 				COALESCE(pg_catalog.pg_has_role(login.oid, reader.oid, 'MEMBER'), false),
 				COALESCE(pg_catalog.pg_has_role(login.oid, writer.oid, 'MEMBER'), false)
@@ -39,7 +40,8 @@ func (h *Handler) authorizeApplication(ctx context.Context, doc *wirebson.Docume
 			LEFT JOIN pg_catalog.pg_roles AS reader ON reader.rolname = 'parrotdb_app_read'
 			LEFT JOIN pg_catalog.pg_roles AS writer ON writer.rolname = 'parrotdb_app_write'
 			WHERE login.rolname::text = $1 AND login.rolcanlogin
-		`, username).Scan(&admin, &read, &write)
+		`, username,
+		).Scan(&admin, &read, &write)
 	})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err

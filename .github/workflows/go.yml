@@ -165,7 +165,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # for tools
 
       - name: Upload coverage information to codecov
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         uses: codecov/codecov-action@v5
         with:
           files: ./cover.txt
@@ -175,7 +175,7 @@ jobs:
           verbose: true
 
       - name: Upload coverage information to coveralls
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         uses: coverallsapp/github-action@v2
         with:
           file: ./cover.txt
@@ -183,14 +183,14 @@ jobs:
           parallel: true
 
       - name: Convert test results to JUnit XML format
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         run: >
           ./bin/go-junit-report
           -in ./unit.txt
           -out ./unit.xml
 
       - name: Upload test results to Codecov
-        if: always()
+        if: always() && github.repository == 'FerretDB/FerretDB'
         uses: codecov/test-results-action@v1
         with:
           flags: unit
@@ -264,7 +264,9 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [test, integration]
 
-    if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'not ready'))
+    if: >-
+      always() && github.repository == 'FerretDB/FerretDB' &&
+      (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'not ready'))
 
     steps:
       - name: Submit coveralls
