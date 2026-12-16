@@ -29,6 +29,13 @@ The [replication lab](lab/replication/README.md) covers write durability, benchm
 point-in-time recovery exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
 experimental externally managed Patroni/etcd/HAProxy setup.
 
+The fork's [Packages workflow](https://github.com/ganti324/ParrotDB/actions/workflows/packages.yml)
+builds experimental Linux binaries for `amd64` and `arm64` from pushes.
+Each archive includes a SHA-256 checksum for the binary.
+After extracting it, verify the checksum with `sha256sum -c <binary>.sha256` and
+the GitHub build attestation with `gh attestation verify <binary> --repo ganti324/ParrotDB`.
+These workflow artifacts are not production releases.
+
 ## Upstream: FerretDB
 
 <!-- textlint-disable one-sentence-per-line -->
