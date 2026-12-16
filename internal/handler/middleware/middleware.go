@@ -131,7 +131,10 @@ func (m *Middleware) Handle(ctx context.Context, req *Request) (resp *Response) 
 	}()
 
 	if m.opts.L.Enabled(ctx, slog.LevelDebug) {
-		m.opts.L.DebugContext(ctx, fmt.Sprintf("<<< %s\n%s", req.WireHeader(), req.WireBody().StringIndent()))
+		m.opts.L.DebugContext(
+			ctx,
+			fmt.Sprintf("<<< %s\n%s", req.WireHeader(), bodyForDebugLog(req.Document().Command(), req.WireBody())),
+		)
 	}
 
 	docdb, proxy := m.dispatch(ctx, req)

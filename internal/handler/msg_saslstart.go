@@ -117,7 +117,7 @@ func (h *Handler) saslStart(ctx context.Context, doc *wirebson.Document) (*wireb
 	username, err := conv.ClientFirst(string(payload.B))
 	h.L.DebugContext(
 		ctx, "saslStart: client first",
-		slog.String("payload", string(payload.B)), slog.String("username", username), logging.Error(err),
+		slog.String("username", username), logging.Error(err),
 	)
 	if err != nil {
 		return nil, mongoerrors.NewWithArgument(
@@ -137,19 +137,10 @@ func (h *Handler) saslStart(ctx context.Context, doc *wirebson.Document) (*wireb
 		return nil, lazyerrors.Error(err)
 	}
 
-	resDoc, err := res.DecodeDeep()
-	h.L.DebugContext(
-		ctx, "saslStart: salt and iterations",
-		slog.Any("res", logging.LazyString(resDoc.LogMessage)), logging.Error(err),
-	)
-	if err != nil {
-		return nil, lazyerrors.Error(err)
-	}
-
 	payloadS, err := conv.ServerFirst(res)
 	h.L.DebugContext(
 		ctx, "saslStart: server first",
-		slog.String("payload", payloadS), logging.Error(err),
+		slog.String("username", username), logging.Error(err),
 	)
 	if err != nil {
 		return nil, mongoerrors.NewWithArgument(

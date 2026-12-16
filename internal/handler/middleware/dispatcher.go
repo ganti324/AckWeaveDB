@@ -64,7 +64,14 @@ func (d *dispatcher) Dispatch(ctx context.Context, req *Request) (resp *Response
 		switch err {
 		case nil: // normal or error response
 			if d.l.Enabled(ctx, slog.LevelDebug) {
-				d.l.DebugContext(ctx, fmt.Sprintf(">>> %s\n%s", resp.WireHeader(), resp.WireBody().StringIndent()))
+				d.l.DebugContext(
+					ctx,
+					fmt.Sprintf(
+						">>> %s\n%s",
+						resp.WireHeader(),
+						bodyForDebugLog(req.Document().Command(), resp.WireBody()),
+					),
+				)
 			}
 
 			if resp.OK() {

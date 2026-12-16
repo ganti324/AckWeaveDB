@@ -143,6 +143,15 @@ func (req *Request) Document() *wirebson.Document {
 	return req.doc
 }
 
+func bodyForDebugLog(command string, body wire.MsgBody) string {
+	switch command {
+	case "saslStart", "saslContinue":
+		return "[authentication payload redacted]"
+	default:
+		return body.StringIndent()
+	}
+}
+
 // DocumentDeep returns the deeply decoded request document.
 // Callers should use it instead of `resp.DocumentRaw().DecodeDeep()`.
 func (req *Request) DocumentDeep() (*wirebson.Document, error) {

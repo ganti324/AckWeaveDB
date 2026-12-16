@@ -88,8 +88,7 @@ func (h *Handler) saslContinue(ctx context.Context, doc *wirebson.Document) (*wi
 	authMsg, clientProof, err := conv.ClientFinal(string(payload.B))
 	h.L.DebugContext(
 		ctx, "saslContinue: client final",
-		slog.String("payload", string(payload.B)), slog.String("username", username),
-		slog.String("auth_msg", authMsg), slog.String("client_proof", clientProof), logging.Error(err),
+		slog.String("username", username), logging.Error(err),
 	)
 	if err != nil {
 		conninfo.Get(ctx).SetConv(nil)
@@ -112,20 +111,10 @@ func (h *Handler) saslContinue(ctx context.Context, doc *wirebson.Document) (*wi
 		return nil, lazyerrors.Error(err)
 	}
 
-	resDoc, err := res.DecodeDeep()
-	h.L.DebugContext(
-		ctx, "saslContinue: authentication",
-		slog.Any("res", logging.LazyString(resDoc.LogMessage)), logging.Error(err),
-	)
-	if err != nil {
-		conninfo.Get(ctx).SetConv(nil)
-		return nil, lazyerrors.Error(err)
-	}
-
 	payloadS, err := conv.ServerFinal(res)
 	h.L.DebugContext(
 		ctx, "saslContinue: server final",
-		slog.String("payload", payloadS), logging.Error(err),
+		slog.String("username", username), logging.Error(err),
 	)
 	if err != nil {
 		conninfo.Get(ctx).SetConv(nil)
