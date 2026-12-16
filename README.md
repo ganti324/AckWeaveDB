@@ -1,4 +1,11 @@
-# FerretDB
+# ParrotDB
+
+ParrotDB is an experimental fork of FerretDB for testing distributed database trade-offs.
+The [replication lab](lab/replication/README.md) compares local and quorum write acknowledgments
+through the same MongoDB driver and PostgreSQL + DocumentDB cluster.
+It is not a production database or a new consensus engine.
+
+## Upstream: FerretDB
 
 <!-- textlint-disable one-sentence-per-line -->
 

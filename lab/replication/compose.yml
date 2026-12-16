@@ -1,0 +1,73 @@
+---
+x-postgres: &postgres
+  image: ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7
+  ports:
+    - "127.0.0.1::5432"
+  environment: &pg-env
+    POSTGRES_USER: lab
+    POSTGRES_DB: postgres
+    POSTGRES_PASSWORD: "${PARROTDB_LAB_PASSWORD:?run lab/replication/run.sh}"
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lab -d postgres"]
+    interval: 1s
+    timeout: 3s
+    retries: 60
+
+x-standby: &standby
+  <<: *postgres
+  depends_on:
+    primary:
+      condition: service_healthy
+  entrypoint: ["/bin/bash", "-ec"]
+  command:
+    - |
+      install -d -m 700 -o postgres -g postgres "$$PGDATA"
+      if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        gosu postgres pg_basebackup -D "$$PGDATA" -R -X stream -c fast \
+          -d "host=primary user=lab application_name=$$REPLICA_NAME"
+      fi
+      exec docker-entrypoint.sh postgres
+
+services:
+  primary:
+    <<: *postgres
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        printf '%s\n' 'printf "\nhost replication lab all scram-sha-256\n" >> "$$PGDATA/pg_hba.conf"' \
+          > /docker-entrypoint-initdb.d/zz-parrotdb-replication.sh
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command:
+      - postgres
+      - -c
+      - "synchronous_standby_names=ANY 1 (replica_a, replica_b)"
+      - -c
+      - "synchronous_commit=local"
+      - -c
+      - "wal_keep_size=64MB"
+    volumes:
+      - primary:/var/lib/postgresql/data
+
+  replica-a:
+    <<: *standby
+    environment:
+      <<: *pg-env
+      REPLICA_NAME: replica_a
+    volumes:
+      - replica-a:/var/lib/postgresql/data
+
+  replica-b:
+    <<: *standby
+    environment:
+      <<: *pg-env
+      REPLICA_NAME: replica_b
+    volumes:
+      - replica-b:/var/lib/postgresql/data
+
+volumes:
+  primary:
+  replica-a:
+  replica-b:
