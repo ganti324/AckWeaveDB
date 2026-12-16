@@ -9,7 +9,8 @@ bash lab/replication/run.sh
 The script generates a disposable TLS CA and PostgreSQL server certificate, then starts a PostgreSQL 17 +
 DocumentDB primary and two physical streaming standbys.
 ParrotDB connections to PostgreSQL require `sslmode=verify-full` against that CA.
-The test also starts the embedded API with its secure-transport guard and connects to its TLS MongoDB listener.
+The test starts the embedded API with its secure-transport guard and checks that its verified TLS MongoDB listener
+rejects an anonymous data request and accepts the same request after SCRAM authentication.
 The lab uses random loopback ports and throwaway credentials, and removes its containers and volumes on exit.
 The Go test starts one embedded ParrotDB server and uses a MongoDB driver to create collections with
 different durability policies:
@@ -52,6 +53,7 @@ and inserts another one.
 With the original cluster stopped, the test restores the backup and replays WAL to the named point.
 It verifies that the document written after the backup is recovered, the later insert is absent,
 and the collection durability metadata is preserved.
+The test reports elapsed time from restore preparation through verified reads; it excludes backup creation and WAL archival.
 It then restarts the original lab cluster so the benchmark can run.
 This validates a local recovery path only: the backup and WAL volumes are on the same Docker host
 and are deleted when the lab exits.

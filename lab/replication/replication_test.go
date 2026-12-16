@@ -263,14 +263,30 @@ func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primaryURL s
 
 	uri := server.MongoDBURI()
 	require.Contains(t, uri, "tls=true")
-	client := connectMongo(t,
-		options.Client().
-			ApplyURI(uri).
+	clientOptions := func() *options.ClientOptions {
+		return options.Client().ApplyURI(uri).
 			SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}).
-			SetRetryWrites(false),
-	)
-	hello := rawBSON(t, wirebson.MustDocument("hello", int32(1)))
-	require.NoError(t, client.Database("admin").RunCommand(ctx, hello).Err())
+			SetRetryWrites(false)
+	}
+
+	list := rawBSON(t, wirebson.MustDocument("listDatabases", int32(1), "nameOnly", true))
+	anonymous := connectMongo(t, clientOptions())
+	err = anonymous.Database("admin").RunCommand(ctx, list).Err()
+
+	var commandErr mongo.CommandError
+	require.ErrorAs(t, err, &commandErr)
+	require.Equal(t, "Unauthorized", commandErr.Name)
+
+	password, ok := pgURL.User.Password()
+	require.True(t, ok)
+
+	client := connectMongo(t, clientOptions().SetAuth(options.Credential{
+		AuthMechanism: "SCRAM-SHA-256",
+		AuthSource:    "admin",
+		Username:      pgURL.User.Username(),
+		Password:      password,
+	}))
+	require.NoError(t, client.Database("admin").RunCommand(ctx, list).Err())
 }
 
 func testUserManagement(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {
@@ -403,6 +419,9 @@ func testPointInTimeRecovery(
 	var lastSegment string
 	require.NoError(t, primary.QueryRow(ctx, "SELECT pg_walfile_name(pg_switch_wal())").Scan(&lastSegment))
 	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1, true)).size > 0 IS TRUE", lastSegment)
+
+	recoveryStarted := time.Now()
+
 	compose(t, ctx, project, root, "exec", "-T", "primary", "touch", "/backup/basebackup/recovery.signal")
 
 	require.NoError(t, primary.Close(ctx))
@@ -436,7 +455,8 @@ func testPointInTimeRecovery(
 
 	require.ErrorIs(t, restored.FindOne(ctx,
 		rawBSON(t, wirebson.MustDocument("phase", "after-restore-point"))).Err(), mongo.ErrNoDocuments)
-	t.Log("point-in-time recovery replayed the post-backup write and excluded the later deletion and insert")
+	t.Logf("local recovery completed in %s (restore preparation through verified reads); "+
+		"replayed the post-backup write and excluded the later deletion and insert", time.Since(recoveryStarted))
 
 	require.NoError(t, restoredPG.Close(ctx))
 	compose(t, ctx, project, root, "stop", "restored")

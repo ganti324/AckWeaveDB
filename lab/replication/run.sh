@@ -16,10 +16,10 @@ PARROTDB_LAB_ROOT=$(pwd -P)
 cleanup() {
   result=$?
   if [ "$result" -ne 0 ]; then
-    "${compose[@]}" ps --all >&2 || true
-    "${compose[@]}" logs --tail 30 >&2 || true
+    "${compose[@]}" --profile backup-restore ps --all >&2 || true
+    "${compose[@]}" --profile backup-restore logs --tail 30 >&2 || true
   fi
-  "${compose[@]}" down --volumes || result=1
+  "${compose[@]}" --profile backup-restore down --volumes || result=1
   rm -rf "$PARROTDB_LAB_CERT_DIR" || result=1
   exit "$result"
 }
