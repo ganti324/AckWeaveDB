@@ -13,12 +13,19 @@ flushes its WAL; `quorum` uses PostgreSQL `synchronous_commit=remote_apply` and 
 configured synchronous standby policy. The first collection using this option creates a metadata table
 in PostgreSQL's `public` schema, so the PostgreSQL role needs permission to create tables there.
 
-The setting is enforced for insert, update, delete, and find-and-modify commands. It is not yet applied
-to write stages in aggregation pipelines, and does not provide MongoDB `writeConcern`, automatic
-primary failover, sharding, or a new consensus protocol. A configured synchronous standby is required
-for `quorum` to add a remote acknowledgment. Set the policy when creating a collection; changing it
-later is not yet supported. All ParrotDB instances sharing this PostgreSQL database need access to the
-metadata table. See the [replication lab](lab/replication/README.md) for a reproducible failure test.
+For insert, update, delete, and find-and-modify commands, ParrotDB also supports the `writeConcern.w`
+subset `1` and `"majority"`. These override the collection policy for that operation: `1` requests
+primary-local WAL acknowledgment, and `"majority"` requests PostgreSQL synchronous remote apply. The
+majority mapping is only as strong as PostgreSQL's configured synchronous standby policy; it is not a
+MongoDB replica-set voting implementation. A non-empty `synchronous_standby_names` is required for
+quorum/majority writes, otherwise the write fails rather than silently degrading.
+
+Other `writeConcern` options, including `w: 0`, `j`, and `wtimeoutMS`, are rejected as unsupported.
+Collection policies are set at creation and are not yet alterable. Neither policy is applied to
+aggregation `$out`/`$merge`; automatic primary failover is not built into ParrotDB itself, and
+sharding and a new consensus protocol are not implemented. The [replication lab](lab/replication/README.md)
+covers write durability and benchmarks; the separate [failover lab](lab/failover/README.md)
+demonstrates an experimental externally managed Patroni/etcd/HAProxy setup.
 
 ## Upstream: FerretDB
 

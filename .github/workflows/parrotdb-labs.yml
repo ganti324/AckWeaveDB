@@ -1,0 +1,35 @@
+name: ParrotDB labs
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - main-*
+      - parrotdb-*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  durability-and-failover:
+    name: Durability and failover labs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run replication lab
+        run: bash lab/replication/run.sh
+
+      - name: Run failover lab
+        run: bash lab/failover/run.sh

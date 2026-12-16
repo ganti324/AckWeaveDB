@@ -24,13 +24,22 @@ permission to read and update this table. The metadata follows collection rename
 collection or database drop. Policies are set at collection creation; changing them later is not yet
 supported.
 
-The policy is applied to MongoDB insert, update, delete, and find-and-modify commands. The test also
-checks that the PostgreSQL session setting is reset by reusing a single connection, rejects an unknown
-policy, and verifies that the metadata follows a collection rename and is deleted when the collection is
-dropped. It reports median insert latency with both standbys healthy. It then stops one standby and
-verifies that quorum writes still succeed through the other. With both standby containers stopped, the
-default and local policies acknowledge writes while a quorum write reaches PostgreSQL's `SyncRep` wait.
-Restarting one standby lets the pending quorum write complete after it rejoins.
+The collection policy is applied to MongoDB insert, update, delete, and find-and-modify commands.
+These commands also honor `writeConcern.w` values `1` and `"majority"`: explicit `w: 1` overrides a
+quorum collection policy, while `"majority"` overrides the default policy and waits for a configured
+synchronous standby to apply the commit. Unsupported options such as `j` and `wtimeoutMS`, and
+unacknowledged `w: 0`, are rejected.
+
+The test reuses one PostgreSQL connection to check that session settings are reset, rejects unknown
+policies, and verifies that metadata follows collection rename and is removed on drop. It stops one
+standby and verifies a quorum write can proceed through the other. With both standbys stopped, local
+and `w: 1` writes succeed while an explicit majority write reaches PostgreSQL's `SyncRep` wait.
+Restarting one standby lets that pending write complete.
+
+The script also runs `BenchmarkWritePolicies`, a concurrent insert benchmark that reports Go benchmark
+throughput, latency, and allocations for local and quorum policies while both standbys are healthy.
+Results are machine- and configuration-specific; this is a reproducible lab benchmark, not a
+production performance claim.
 
 The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
 does not guarantee that the write survived on a standby if the primary is lost. A quorum write can
@@ -38,7 +47,7 @@ wait if neither standby can apply it; a client timeout does not establish that t
 The latency numbers are illustrative, not production benchmarks.
 
 This uses [PostgreSQL synchronous replication](https://www.postgresql.org/docs/17/warm-standby.html#SYNCHRONOUS-REPLICATION)
-already available underneath FerretDB. It does not implement MongoDB `writeConcern`, apply policy to
-aggregation `$out`/`$merge` stages, provide automatic primary failover or sharding, or introduce a
-custom consensus/transaction protocol. If no synchronous standbys are configured, `quorum` does not
-add a remote acknowledgment. The latency numbers are illustrative, not production benchmarks.
+already available underneath FerretDB. The mapping of MongoDB `w: "majority"` to PostgreSQL remote
+apply depends on the operator configuring synchronous standbys to match the desired failure model;
+ParrotDB does not model MongoDB voting members. It does not apply policies to aggregation `$out`/`$merge`
+stages or provide automatic primary failover, sharding, or a custom consensus/transaction protocol.

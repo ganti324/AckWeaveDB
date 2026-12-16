@@ -48,3 +48,49 @@ func parseDurability(doc wirebson.AnyDocument) (documentdb.Durability, error) {
 		return "", lazyerrors.Error(mongoerrors.NewWithArgument(mongoerrors.ErrBadValue, msg, "durability"))
 	}
 }
+
+func parseWriteConcern(doc wirebson.AnyDocument) (*documentdb.Durability, error) {
+	value, err := getOptionalParamAny(doc, "writeConcern", nil)
+	if err != nil {
+		return nil, lazyerrors.Error(err)
+	}
+	if value == nil {
+		return nil, nil
+	}
+
+	writeConcern, ok := value.(wirebson.AnyDocument)
+	if !ok {
+		msg := fmt.Sprintf("writeConcern has type %T (expected document)", value)
+		return nil, lazyerrors.Error(mongoerrors.NewWithArgument(mongoerrors.ErrTypeMismatch, msg, "writeConcern"))
+	}
+
+	decoded, err := writeConcern.Decode()
+	if err != nil {
+		return nil, lazyerrors.Error(err)
+	}
+
+	for _, field := range decoded.FieldNames() {
+		if field != "w" {
+			msg := fmt.Sprintf("Unsupported writeConcern option %q; only \"w\" is supported", field)
+			return nil, lazyerrors.Error(mongoerrors.NewWithArgument(mongoerrors.ErrInvalidOptions, msg, "writeConcern"))
+		}
+	}
+
+	w := decoded.Get("w")
+	if w == nil {
+		return nil, nil
+	}
+
+	var durability documentdb.Durability
+	switch w {
+	case int32(1), int64(1):
+		durability = documentdb.DurabilityLocal
+	case "majority":
+		durability = documentdb.DurabilityQuorum
+	default:
+		msg := fmt.Sprintf("Unsupported writeConcern w value %v; expected 1 or \"majority\"", w)
+		return nil, lazyerrors.Error(mongoerrors.NewWithArgument(mongoerrors.ErrInvalidOptions, msg, "writeConcern"))
+	}
+
+	return &durability, nil
+}

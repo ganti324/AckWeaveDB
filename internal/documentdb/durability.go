@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AlekSi/lazyerrors"
@@ -147,12 +148,18 @@ func (p *Pool) RenameCollectionDurability(ctx context.Context, database, source,
 func (p *Pool) WithCollectionWrite(
 	ctx context.Context,
 	database, collection string,
+	writeConcern *Durability,
 	f func(*pgx.Conn) error,
 ) error {
 	return p.WithConn(func(conn *pgx.Conn) (err error) {
-		durability, err := p.collectionDurability(ctx, conn, database, collection)
-		if err != nil {
-			return err
+		var durability Durability
+		if writeConcern != nil {
+			durability = *writeConcern
+		} else {
+			durability, err = p.collectionDurability(ctx, conn, database, collection)
+			if err != nil {
+				return err
+			}
 		}
 		if durability == "" {
 			return f(conn)
@@ -161,6 +168,15 @@ func (p *Pool) WithCollectionWrite(
 		setting, ok := synchronousCommitSetting(durability)
 		if !ok {
 			return fmt.Errorf("unknown stored collection durability %q", durability)
+		}
+		if durability == DurabilityQuorum {
+			var synchronousStandbys string
+			if err := conn.QueryRow(ctx, `SELECT current_setting('synchronous_standby_names')`).Scan(&synchronousStandbys); err != nil {
+				return lazyerrors.Error(err)
+			}
+			if strings.TrimSpace(synchronousStandbys) == "" {
+				return fmt.Errorf("quorum durability requires PostgreSQL synchronous_standby_names to be configured")
+			}
 		}
 
 		return p.withSynchronousCommit(ctx, conn, setting, func() error {

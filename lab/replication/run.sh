@@ -34,3 +34,4 @@ postgres_url() {
 export PARROTDB_LAB_PRIMARY
 PARROTDB_LAB_PRIMARY=$(postgres_url primary)
 go test -buildvcs=false -count=1 -timeout=90s -v ./lab/replication
+go test -buildvcs=false -run '^$' -bench=BenchmarkWritePolicies -benchtime=2s -count=1 -timeout=90s -v ./lab/replication

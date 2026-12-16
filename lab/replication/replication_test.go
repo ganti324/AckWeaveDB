@@ -129,12 +129,15 @@ func TestWriteAcknowledgments(t *testing.T) {
 		insert(t, ctx, defaultCollection, "both-replicas-stopped-default"))
 	t.Logf("local collection acknowledged with both replicas stopped: %s",
 		insert(t, ctx, local, "both-replicas-stopped"))
+	require.NoError(t, insertWithWriteConcern(ctx, db, "quorum_renamed",
+		bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "majority-overridden-by-w-one"}},
+		bson.D{{Key: "w", Value: int32(1)}},
+	))
 
-	doc := bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "both-replicas-stopped-quorum"}}
+	doc := bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "write-concern-majority"}}
 	result := make(chan error, 1)
 	go func() {
-		_, err := quorum.InsertOne(ctx, doc)
-		result <- err
+		result <- insertWithWriteConcern(ctx, db, "default_writes", doc, bson.D{{Key: "w", Value: "majority"}})
 	}()
 	waitFor(t, ctx, primary, `
 		SELECT EXISTS (
@@ -143,9 +146,9 @@ func TestWriteAcknowledgments(t *testing.T) {
 	`)
 	select {
 	case err := <-result:
-		t.Fatalf("quorum insert returned while both replicas were stopped: %v", err)
+		t.Fatalf("majority writeConcern returned while both replicas were stopped: %v", err)
 	default:
-		t.Log("PostgreSQL reports the pending quorum-collection insert is waiting on synchronous replication")
+		t.Log("PostgreSQL reports the pending majority writeConcern is waiting on synchronous replication")
 	}
 
 	startReplica(t, ctx, project, root, "replica-b")
@@ -156,9 +159,9 @@ func TestWriteAcknowledgments(t *testing.T) {
 	select {
 	case err := <-result:
 		require.NoError(t, err)
-		t.Log("pending quorum insert acknowledged after replica B restarted and rejoined")
+		t.Log("pending majority writeConcern acknowledged after replica B restarted and rejoined")
 	case <-ctx.Done():
-		t.Fatal("quorum insert did not complete after replica B restarted")
+		t.Fatal("majority writeConcern did not complete after replica B restarted")
 	}
 
 	require.NoError(t, db.RunCommand(ctx, bson.D{{Key: "drop", Value: "quorum_renamed"}}).Err())
@@ -184,7 +187,54 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.Zero(t, policyCount)
 }
 
-func connect(t *testing.T, ctx context.Context, dsn string) *pgx.Conn {
+func BenchmarkWritePolicies(b *testing.B) {
+	primaryURL := os.Getenv("PARROTDB_LAB_PRIMARY")
+	if primaryURL == "" {
+		b.Skip("run bash lab/replication/run.sh to start the disposable cluster")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	client := mongoClient(b, primaryURL)
+	db := client.Database("parrotdb_bench")
+	policies := []struct {
+		name       string
+		durability string
+	}{
+		{name: "local", durability: "local"},
+		{name: "quorum", durability: "quorum"},
+	}
+	for _, policy := range policies {
+		require.NoError(b, db.RunCommand(ctx, bson.D{
+			{Key: "create", Value: policy.name},
+			{Key: "durability", Value: policy.durability},
+		}).Err())
+	}
+
+	for _, policy := range policies {
+		b.Run(policy.name, func(b *testing.B) {
+			coll := db.Collection(policy.name)
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					id := bson.NewObjectID()
+					_, err := coll.InsertOne(ctx, bson.D{
+						{Key: "_id", Value: id},
+						{Key: "payload", Value: "benchmark"},
+					})
+					if err != nil {
+						b.Errorf("insert _id %s: %v", id, err)
+						return
+					}
+				}
+			})
+		})
+	}
+}
+
+func connect(t testing.TB, ctx context.Context, dsn string) *pgx.Conn {
 	t.Helper()
 	require.NotEmpty(t, dsn)
 	conn, err := pgx.Connect(ctx, dsn)
@@ -197,7 +247,7 @@ func connect(t *testing.T, ctx context.Context, dsn string) *pgx.Conn {
 	return conn
 }
 
-func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
+func mongoClient(t testing.TB, primaryURL string) *mongo.Client {
 	t.Helper()
 	u, err := url.Parse(primaryURL)
 	require.NoError(t, err)
@@ -234,6 +284,14 @@ func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
 		require.NoError(t, client.Disconnect(ctx))
 	})
 	return client
+}
+
+func insertWithWriteConcern(ctx context.Context, db *mongo.Database, collection string, document bson.D, writeConcern bson.D) error {
+	return db.RunCommand(ctx, bson.D{
+		{Key: "insert", Value: collection},
+		{Key: "documents", Value: bson.A{document}},
+		{Key: "writeConcern", Value: writeConcern},
+	}).Err()
 }
 
 func insert(t *testing.T, ctx context.Context, coll *mongo.Collection, phase string) time.Duration {

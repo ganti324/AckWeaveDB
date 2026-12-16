@@ -1,0 +1,74 @@
+scope: parrotdb-ha
+namespace: /service/
+
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: 127.0.0.1:8008
+
+etcd3:
+  hosts:
+    - etcd-a:2379
+    - etcd-b:2379
+    - etcd-c:2379
+
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 5
+    retry_timeout: 10
+    synchronous_mode: true
+    synchronous_mode_strict: true
+    synchronous_node_count: 1
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      create_replica_methods:
+        - basebackup
+      basebackup:
+        checkpoint: fast
+      parameters:
+        wal_level: replica
+        hot_standby: "on"
+        wal_log_hints: "on"
+        max_wal_senders: 10
+        max_replication_slots: 10
+        synchronous_commit: local
+        shared_preload_libraries: pg_cron,pg_documentdb_core,pg_documentdb
+        cron.database_name: postgres
+        documentdb.enableCompact: true
+        documentdb.enableLetAndCollationForQueryMatch: true
+        documentdb.enableNowSystemVariable: true
+        documentdb.enableSortbyIdPushDownToPrimaryKey: true
+        documentdb.enableSchemaValidation: true
+        documentdb.enableBypassDocumentValidation: true
+        documentdb.enableUserCrud: true
+        documentdb.maxUserLimit: 100
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+    - auth-local: trust
+    - auth-host: scram-sha-256
+  post_bootstrap: /usr/local/bin/parrotdb-post-bootstrap
+
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: 127.0.0.1:5432
+  data_dir: /var/lib/postgresql/data
+  bin_dir: /usr/lib/postgresql/17/bin
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator
+  pg_hba:
+    - local all postgres trust
+    - host all all 0.0.0.0/0 scram-sha-256
+    - host replication replicator 0.0.0.0/0 scram-sha-256
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+
+log:
+  level: INFO
+
+watchdog:
+  mode: off

@@ -1,0 +1,180 @@
+services:
+  etcd-a:
+    image: quay.io/coreos/etcd:v3.5.18
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-a
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-a:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-a:2380
+      - --initial-cluster=etcd-a=http://etcd-a:2380,etcd-b=http://etcd-b:2380,etcd-c=http://etcd-c:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=parrotdb-lab
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  etcd-b:
+    image: quay.io/coreos/etcd:v3.5.18
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-b
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-b:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-b:2380
+      - --initial-cluster=etcd-a=http://etcd-a:2380,etcd-b=http://etcd-b:2380,etcd-c=http://etcd-c:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=parrotdb-lab
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  etcd-c:
+    image: quay.io/coreos/etcd:v3.5.18
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-c
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-c:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-c:2380
+      - --initial-cluster=etcd-a=http://etcd-a:2380,etcd-b=http://etcd-b:2380,etcd-c=http://etcd-c:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=parrotdb-lab
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  primary:
+    image: parrotdb-patroni-lab:local
+    build:
+      context: .
+    environment: &patroni-env
+      PARROTDB_LAB_PASSWORD: "${PARROTDB_LAB_PASSWORD:?run lab/failover/run.sh}"
+      PATRONI_SCOPE: parrotdb-ha
+      PATRONI_NAMESPACE: /service/
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: "${PARROTDB_LAB_PASSWORD:?run lab/failover/run.sh}"
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: "${PARROTDB_LAB_PASSWORD:?run lab/failover/run.sh}"
+      PATRONI_NAME: primary
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.31.254.10:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.31.254.10:5432
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data
+    networks:
+      default:
+        ipv4_address: 172.31.254.10
+    volumes:
+      - primary:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1::8008"
+    depends_on:
+      etcd-a:
+        condition: service_healthy
+      etcd-b:
+        condition: service_healthy
+      etcd-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  replica-a:
+    image: parrotdb-patroni-lab:local
+    build:
+      context: .
+    environment:
+      <<: *patroni-env
+      PATRONI_NAME: replica_a
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.31.254.11:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.31.254.11:5432
+    volumes:
+      - replica-a:/var/lib/postgresql/data
+    networks:
+      default:
+        ipv4_address: 172.31.254.11
+    ports:
+      - "127.0.0.1::8008"
+    depends_on:
+      etcd-a:
+        condition: service_healthy
+      etcd-b:
+        condition: service_healthy
+      etcd-c:
+        condition: service_healthy
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  replica-b:
+    image: parrotdb-patroni-lab:local
+    build:
+      context: .
+    environment:
+      <<: *patroni-env
+      PATRONI_NAME: replica_b
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.31.254.12:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.31.254.12:5432
+    volumes:
+      - replica-b:/var/lib/postgresql/data
+    networks:
+      default:
+        ipv4_address: 172.31.254.12
+    ports:
+      - "127.0.0.1::8008"
+    depends_on:
+      etcd-a:
+        condition: service_healthy
+      etcd-b:
+        condition: service_healthy
+      etcd-c:
+        condition: service_healthy
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  haproxy:
+    image: haproxy:3.0.7-alpine
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      primary:
+        condition: service_healthy
+      replica-a:
+        condition: service_healthy
+      replica-b:
+        condition: service_healthy
+
+volumes:
+  primary:
+  replica-a:
+  replica-b:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.254.0/24
