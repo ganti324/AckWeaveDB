@@ -16,6 +16,12 @@ reports a streaming synchronous standby, then force-stops the elected primary. I
 standby is promoted, the acknowledged document remains readable through the same ParrotDB process,
 new writes work after reconnection, and the former primary rejoins as a streaming standby.
 
+The test then stops two of the three etcd members to remove the coordination quorum.
+It checks each PostgreSQL node directly to confirm it is stopped or in recovery, and checks that
+ParrotDB cannot acknowledge even a local write.
+When quorum returns, the test verifies that the previously acknowledged document is still present,
+the write attempted during the outage is absent, and a new majority write succeeds.
+
 This demonstrates external primary management; failover is not implemented inside ParrotDB.
 The lab disables Patroni's watchdog because its Docker containers do not have a watchdog device.
 That removes an important fencing safeguard, so this topology and its test result are not a

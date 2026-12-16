@@ -18,11 +18,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,13 +81,104 @@ func TestPatroniFailover(t *testing.T) {
 
 	coll := db.Collection("acknowledged")
 	waitForRead(t, ctx, coll, docID)
-	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", bson.NewObjectID(), "after-promotion"))
+	promotedWrite := bson.NewObjectID()
+	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", promotedWrite, "after-promotion"))
 
 	startService(t, ctx, project, root, initialLeader)
+	addr := runCompose(t, ctx, project, root, "port", initialLeader, "8008")
+	restURLs[initialLeader] = "http://" + strings.TrimSpace(addr)
 	require.Equal(t, newLeader, waitForLeader(t, ctx, restURLs, ""))
 	waitForStreamingStandby(t, ctx, primaryURL, patroniMemberName(initialLeader))
 
 	t.Log("the former primary rejoined as a standby; only one Patroni member reports the primary role")
+
+	testQuorumLoss(t, db, promotedWrite, primaryURL, project, root, restURLs)
+}
+
+func testQuorumLoss(
+	t *testing.T, db *mongo.Database, acknowledged bson.ObjectID, primaryURL, project, root string, restURLs map[string]string,
+) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	runCompose(t, ctx, project, root, "kill", "-s", "SIGKILL", "etcd-a", "etcd-b")
+	waitForNoPrimary(t, ctx, restURLs)
+
+	for service := range restURLs {
+		runCompose(t, ctx, project, root, "exec", "-T", "-u", "postgres", service, "sh", "-ec", `
+			if /usr/lib/postgresql/17/bin/pg_ctl status -D "$PATRONI_POSTGRESQL_DATA_DIR"; then
+				test "$(psql -XAt -d postgres -c 'SELECT pg_is_in_recovery()')" = t
+			else
+				test "$?" -eq 3
+			fi
+		`)
+	}
+
+	failedWrite := bson.NewObjectID()
+	writeCtx, cancelWrite := context.WithTimeout(ctx, 5*time.Second)
+	err := db.RunCommand(writeCtx, rawBSON(t, wirebson.MustDocument(
+		"insert", "acknowledged",
+		"documents", wirebson.MustArray(wirebson.MustDocument("_id", wirebson.ObjectID(failedWrite))),
+		"writeConcern", wirebson.MustDocument("w", int32(1)),
+	))).Err()
+
+	cancelWrite()
+	require.Error(t, err, "ParrotDB acknowledged a write without an etcd quorum")
+	t.Log("no PostgreSQL node was writable and ParrotDB did not acknowledge a local write without an etcd quorum")
+
+	runCompose(t, ctx, project, root, "start", "etcd-a", "etcd-b")
+	leader := waitForLeader(t, ctx, restURLs, "")
+	waitForWritablePrimary(t, ctx, primaryURL)
+	waitForSyncStandby(t, ctx, restURLs)
+	coll := db.Collection("acknowledged")
+	waitForRead(t, ctx, coll, acknowledged)
+	err = coll.FindOne(ctx, rawBSON(t, wirebson.MustDocument("_id", wirebson.ObjectID(failedWrite)))).Err()
+	require.ErrorIs(t, err, mongo.ErrNoDocuments)
+	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", bson.NewObjectID(), "after-quorum-returned"))
+	t.Logf("%s resumed writes after etcd quorum returned and retained the previously acknowledged write", leader)
+}
+
+func waitForNoPrimary(t *testing.T, ctx context.Context, restURLs map[string]string) {
+	t.Helper()
+
+	client := &http.Client{Timeout: time.Second}
+
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		var lastErr error
+
+		for service, restURL := range restURLs {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, restURL+"/primary", nil)
+			require.NoError(t, err)
+
+			resp, err := client.Do(req)
+			if err != nil {
+				lastErr = err
+				break
+			}
+
+			_ = resp.Body.Close()
+
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				lastErr = fmt.Errorf("%s returned %s", service, resp.Status)
+				break
+			}
+		}
+
+		if lastErr == nil {
+			return
+		}
+
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for all Patroni members to reject primary traffic: %v (last error: %v)", ctx.Err(), lastErr)
+		case <-ticker.C:
+		}
+	}
 }
 
 func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
@@ -352,7 +445,7 @@ func startService(t *testing.T, ctx context.Context, project, root, service stri
 	runCompose(t, ctx, project, root, "start", service)
 }
 
-func runCompose(t *testing.T, ctx context.Context, project, root string, args ...string) {
+func runCompose(t *testing.T, ctx context.Context, project, root string, args ...string) string {
 	t.Helper()
 	commandArgs := []string{
 		"compose", "--project-name", project,
@@ -366,6 +459,8 @@ func runCompose(t *testing.T, ctx context.Context, project, root string, args ..
 	if len(output) != 0 {
 		t.Logf("docker compose %s: %s", args[0], output)
 	}
+
+	return string(output)
 }
 
 func rawBSON(t testing.TB, doc *wirebson.Document) bson.Raw {
