@@ -55,7 +55,7 @@ services:
       - -c
       - "archive_mode=on"
       - -c
-      - 'archive_command=cp "%p" "/archive/wal/%f.tmp" && mv "/archive/wal/%f.tmp" "/archive/wal/%f"'
+      - 'archive_command=bash /lab/archive.sh push "%p" "%f"'
       - -c
       - "ssl=on"
       - -c
@@ -64,8 +64,8 @@ services:
       - "ssl_key_file=/tmp/parrotdb-tls/server.key"
     volumes:
       - primary:/var/lib/postgresql/data
-      - physical-backup:/backup
       - wal-archive:/archive
+      - ./archive.sh:/lab/archive.sh:ro
       - ${PARROTDB_LAB_CERT_DIR:?run lab/replication/run.sh}:/tls-input:ro
 
   replica-a:
@@ -94,6 +94,17 @@ services:
         install -d -m 700 -o postgres -g postgres /tmp/parrotdb-tls
         install -m 644 -o postgres -g postgres /tls-input/server.crt /tmp/parrotdb-tls/server.crt
         install -m 600 -o postgres -g postgres /tls-input/server.key /tmp/parrotdb-tls/server.key
+        install -d -m 700 -o postgres -g postgres /restore-key
+        install -m 600 -o postgres -g postgres /backup-secret/backup.key /restore-key/backup.key
+        if [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          staging=$$(mktemp -d "$$PGDATA.XXXXXX")
+          trap 'rm -rf -- "$$staging"' EXIT
+          chown postgres:postgres "$$staging"
+          gosu postgres bash /lab/archive.sh restore "$$staging"
+          gosu postgres touch "$$staging/recovery.signal"
+          mv "$$staging" "$$PGDATA"
+          trap - EXIT
+        fi
         exec docker-entrypoint.sh "$$@"
       - --
     command:
@@ -103,7 +114,7 @@ services:
       - -c
       - "synchronous_commit=local"
       - -c
-      - 'restore_command=cp "/archive/wal/%f" "%p"'
+      - 'restore_command=bash /lab/archive.sh get "%f" "%p"'
       - -c
       - "recovery_target_name=parrotdb_before_delete"
       - -c
@@ -115,9 +126,11 @@ services:
       - -c
       - "ssl_key_file=/tmp/parrotdb-tls/server.key"
     volumes:
-      - physical-backup:/var/lib/postgresql/data
+      - restored:/var/lib/postgresql/data
       - wal-archive:/archive:ro
+      - ./archive.sh:/lab/archive.sh:ro
       - ${PARROTDB_LAB_CERT_DIR:?run lab/replication/run.sh}:/tls-input:ro
+      - ${PARROTDB_LAB_RESTORE_KEY_DIR:?run lab/replication/run.sh}:/backup-secret:ro
     environment:
       <<: *pg-env
       PGDATA: /var/lib/postgresql/data/basebackup
@@ -126,5 +139,5 @@ volumes:
   primary:
   replica-a:
   replica-b:
-  physical-backup:
+  restored:
   wal-archive:

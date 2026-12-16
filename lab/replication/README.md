@@ -45,18 +45,21 @@ throughput, latency, and allocations for local and quorum policies while both st
 Results are machine- and configuration-specific; this is a reproducible lab benchmark, not a
 production performance claim.
 
-The replication test also exercises point-in-time recovery (PITR).
-It takes a physical backup with `pg_basebackup`, verifies it with `pg_verifybackup`, and archives
-PostgreSQL write-ahead log (WAL) segments to a separate Docker volume.
+The replication test also exercises point-in-time recovery (PITR) from encrypted backups.
+It takes a physical backup with `pg_basebackup`, verifies it with `pg_verifybackup`, and encrypts the backup
+and PostgreSQL write-ahead log (WAL) segments using OpenSSL CMS with AES-256-GCM.
+The primary gets only the public backup recipient certificate; the restore service gets the corresponding private key.
+The drill checks that the primary's TLS key cannot decrypt the backup.
 After the backup, it inserts a document, creates a named restore point, then deletes that document
 and inserts another one.
-With the original cluster stopped, the test restores the backup and replays WAL to the named point.
+With the original cluster stopped, a fresh PostgreSQL data volume is populated from the encrypted repository
+and WAL is replayed to the named point.
 It verifies that the document written after the backup is recovered, the later insert is absent,
 and the collection durability metadata is preserved.
 The test reports elapsed time from restore preparation through verified reads; it excludes backup creation and WAL archival.
 It then restarts the original lab cluster so the benchmark can run.
-This validates a local recovery path only: the backup and WAL volumes are on the same Docker host
-and are deleted when the lab exits.
+This validates a local recovery path only: the encrypted repository and restore key are on the same Docker host
+and are deleted when the lab exits. The lab scripts are not a production backup tool.
 Production deployments need independently protected, encrypted off-host storage for both backups
 and WAL, retention and access controls, and alerts for stalled archiving.
 Measure recovery point and recovery time objectives by rehearsing restores on separate infrastructure.

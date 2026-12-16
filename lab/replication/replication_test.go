@@ -396,15 +396,21 @@ func testPointInTimeRecovery(
 		"--file", filepath.Join(root, "lab", "replication", "compose.yml"),
 	}
 
-	backupArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "bash", "-ec",
-		`PGPASSWORD="$POSTGRES_PASSWORD" exec pg_basebackup -h 127.0.0.1 -U lab -D /backup/basebackup -X stream -c fast`,
+	backupArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "bash", "-ec", `
+		scratch=$(mktemp -d)
+		trap 'rm -rf "$scratch"' EXIT
+		PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup -h 127.0.0.1 -U lab -D "$scratch" -X stream -c fast
+		pg_verifybackup "$scratch"
+		bash /lab/archive.sh backup "$scratch"
+		test ! -e /backup-secret/backup.key
+		if openssl cms -decrypt -binary -inform DER -in /archive/basebackup.der -inkey /tls-input/server.key -out /dev/null; then
+			echo "backup unexpectedly decrypted with the primary's TLS key" >&2
+			exit 1
+		fi
+	`,
 	)
 	output, err := exec.CommandContext(ctx, "docker", backupArgs...).CombinedOutput()
-	require.NoError(t, err, "pg_basebackup failed: %s", output)
-
-	verifyArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "pg_verifybackup", "/backup/basebackup")
-	output, err = exec.CommandContext(ctx, "docker", verifyArgs...).CombinedOutput()
-	require.NoError(t, err, "pg_verifybackup failed: %s", output)
+	require.NoError(t, err, "physical backup, verification, or encryption failed: %s", output)
 
 	collection := db.Collection("default_writes")
 	insert(t, ctx, collection, "after-base-backup")
@@ -418,11 +424,9 @@ func testPointInTimeRecovery(
 
 	var lastSegment string
 	require.NoError(t, primary.QueryRow(ctx, "SELECT pg_walfile_name(pg_switch_wal())").Scan(&lastSegment))
-	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1, true)).size > 0 IS TRUE", lastSegment)
+	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1 || '.der', true)).size > 0 IS TRUE", lastSegment)
 
 	recoveryStarted := time.Now()
-
-	compose(t, ctx, project, root, "exec", "-T", "primary", "touch", "/backup/basebackup/recovery.signal")
 
 	require.NoError(t, primary.Close(ctx))
 	compose(t, ctx, project, root, "stop", "primary", "replica-a", "replica-b")
