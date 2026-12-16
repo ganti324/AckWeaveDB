@@ -5,7 +5,11 @@ cd "$(dirname "$0")/../.."
 export PARROTDB_LAB_PASSWORD
 PARROTDB_LAB_PASSWORD=$(openssl rand -hex 24)
 project_id=$(openssl rand -hex 6)
-compose=(docker compose --project-name "parrotdb-lab-$project_id" --file lab/replication/compose.yml)
+PARROTDB_LAB_PROJECT="parrotdb-lab-$project_id"
+compose=(docker compose --project-name "$PARROTDB_LAB_PROJECT" --file lab/replication/compose.yml)
+export PARROTDB_LAB_PROJECT
+export PARROTDB_LAB_ROOT
+PARROTDB_LAB_ROOT=$(pwd -P)
 
 cleanup() {
   result=$?
@@ -27,8 +31,6 @@ postgres_url() {
   addr=$("${compose[@]}" port "$1" 5432) || return
   printf 'postgres://lab:%s@%s/postgres?sslmode=disable' "$PARROTDB_LAB_PASSWORD" "$addr"
 }
-export PARROTDB_LAB_PRIMARY PARROTDB_LAB_REPLICA_A PARROTDB_LAB_REPLICA_B
+export PARROTDB_LAB_PRIMARY
 PARROTDB_LAB_PRIMARY=$(postgres_url primary)
-PARROTDB_LAB_REPLICA_A=$(postgres_url replica-a)
-PARROTDB_LAB_REPLICA_B=$(postgres_url replica-b)
 go test -buildvcs=false -count=1 -timeout=90s -v ./lab/replication

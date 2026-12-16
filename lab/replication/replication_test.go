@@ -6,6 +6,8 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -28,36 +30,54 @@ func TestWriteAcknowledgments(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 
+	project := os.Getenv("PARROTDB_LAB_PROJECT")
+	require.NotEmpty(t, project)
+	root := os.Getenv("PARROTDB_LAB_ROOT")
+	require.NotEmpty(t, root)
 	primary := connect(t, ctx, primaryURL)
-	a := connect(t, ctx, os.Getenv("PARROTDB_LAB_REPLICA_A"))
-	b := connect(t, ctx, os.Getenv("PARROTDB_LAB_REPLICA_B"))
 	waitFor(t, ctx, primary, `
 		SELECT count(*) = 2 FROM pg_stat_replication
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming' AND sync_state = 'quorum'
 	`)
 
-	async := collection(t, primaryURL, "local")
-	quorum := collection(t, primaryURL, "remote_apply")
+	policies := map[string]string{
+		"local_writes":  "local",
+		"quorum_writes": "remote_apply",
+	}
+	collections := make(map[string]*mongo.Collection, len(policies))
+	for name, policy := range policies {
+		collections[name] = collection(t, primaryURL, policy, name)
+	}
+	local := collections["local_writes"]
+	quorum := collections["quorum_writes"]
 
-	insert(t, ctx, async, "warmup-local")
+	insert(t, ctx, local, "warmup-local")
 	insert(t, ctx, quorum, "warmup-quorum")
 	var localTimes, quorumTimes []time.Duration
 	for range 25 {
-		localTimes = append(localTimes, insert(t, ctx, async, "benchmark-local"))
+		localTimes = append(localTimes, insert(t, ctx, local, "benchmark-local"))
 		quorumTimes = append(quorumTimes, insert(t, ctx, quorum, "benchmark-quorum"))
 	}
 	slices.Sort(localTimes)
 	slices.Sort(quorumTimes)
-	t.Logf("healthy sequential MongoDB inserts, median of %d: local=%s quorum=%s",
+	t.Logf("healthy sequential MongoDB inserts, median of %d: local_writes=%s quorum_writes=%s",
 		len(localTimes), localTimes[len(localTimes)/2], quorumTimes[len(quorumTimes)/2])
 
-	pauseReplay(t, ctx, a)
-	t.Logf("quorum acknowledged with replica A paused: %s", insert(t, ctx, quorum, "one-available"))
+	stopReplica(t, ctx, project, root, "replica-a")
+	waitFor(t, ctx, primary, `
+		SELECT count(*) = 1 FROM pg_stat_replication
+		WHERE application_name = 'replica_b' AND state = 'streaming' AND sync_state = 'quorum'
+	`)
+	t.Logf("quorum collection acknowledged with replica A stopped: %s", insert(t, ctx, quorum, "one-replica"))
 
-	pauseReplay(t, ctx, b)
-	t.Logf("local acknowledged with both replicas paused: %s", insert(t, ctx, async, "both-paused-local"))
+	stopReplica(t, ctx, project, root, "replica-b")
+	waitFor(t, ctx, primary, `
+		SELECT count(*) = 0 FROM pg_stat_replication
+		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming'
+	`)
+	t.Logf("local collection acknowledged with both replicas stopped: %s", insert(t, ctx, local, "both-replicas-stopped"))
 
-	doc := bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "both-paused-quorum"}}
+	doc := bson.D{{Key: "_id", Value: bson.NewObjectID()}, {Key: "phase", Value: "both-replicas-stopped-quorum"}}
 	result := make(chan error, 1)
 	go func() {
 		_, err := quorum.InsertOne(ctx, doc)
@@ -70,19 +90,22 @@ func TestWriteAcknowledgments(t *testing.T) {
 	`)
 	select {
 	case err := <-result:
-		t.Fatalf("quorum insert returned with both replicas paused: %v", err)
+		t.Fatalf("quorum insert returned while both replicas were stopped: %v", err)
 	default:
-		t.Log("PostgreSQL reports the pending MongoDB insert is waiting on synchronous replication")
+		t.Log("PostgreSQL reports the pending quorum-collection insert is waiting on synchronous replication")
 	}
 
-	_, err := b.Exec(ctx, "SELECT pg_wal_replay_resume()")
-	require.NoError(t, err)
+	startReplica(t, ctx, project, root, "replica-b")
+	waitFor(t, ctx, primary, `
+		SELECT count(*) = 1 FROM pg_stat_replication
+		WHERE application_name = 'replica_b' AND state = 'streaming' AND sync_state = 'quorum'
+	`)
 	select {
 	case err := <-result:
 		require.NoError(t, err)
-		t.Log("pending quorum insert acknowledged after replica B resumed replay")
+		t.Log("pending quorum insert acknowledged after replica B restarted and rejoined")
 	case <-ctx.Done():
-		t.Fatal("quorum insert did not complete after replica B resumed")
+		t.Fatal("quorum insert did not complete after replica B restarted")
 	}
 }
 
@@ -99,7 +122,7 @@ func connect(t *testing.T, ctx context.Context, dsn string) *pgx.Conn {
 	return conn
 }
 
-func collection(t *testing.T, primaryURL, policy string) *mongo.Collection {
+func collection(t *testing.T, primaryURL, policy, name string) *mongo.Collection {
 	t.Helper()
 	u, err := url.Parse(primaryURL)
 	require.NoError(t, err)
@@ -134,7 +157,7 @@ func collection(t *testing.T, primaryURL, policy string) *mongo.Collection {
 		defer cancel()
 		require.NoError(t, client.Disconnect(ctx))
 	})
-	return client.Database("parrotdb_lab").Collection("writes")
+	return client.Database("parrotdb_lab").Collection(name)
 }
 
 func insert(t *testing.T, ctx context.Context, coll *mongo.Collection, phase string) time.Duration {
@@ -147,17 +170,30 @@ func insert(t *testing.T, ctx context.Context, coll *mongo.Collection, phase str
 	return time.Since(start)
 }
 
-func pauseReplay(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+func stopReplica(t *testing.T, ctx context.Context, project, root, service string) {
 	t.Helper()
-	_, err := conn.Exec(ctx, "SELECT pg_wal_replay_pause()")
-	require.NoError(t, err)
+	compose(t, ctx, project, root, "stop", service)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, err := conn.Exec(ctx, "SELECT pg_wal_replay_resume()")
-		require.NoError(t, err)
+		compose(t, ctx, project, root, "start", service)
 	})
-	waitFor(t, ctx, conn, "SELECT pg_get_wal_replay_pause_state() = 'paused'")
+}
+
+func startReplica(t *testing.T, ctx context.Context, project, root, service string) {
+	t.Helper()
+	compose(t, ctx, project, root, "start", service)
+}
+
+func compose(t *testing.T, ctx context.Context, project, root string, args ...string) {
+	t.Helper()
+	commandArgs := []string{
+		"compose", "--project-name", project,
+		"--file", filepath.Join(root, "lab", "replication", "compose.yml"),
+	}
+	commandArgs = append(commandArgs, args...)
+	output, err := exec.CommandContext(ctx, "docker", commandArgs...).CombinedOutput()
+	require.NoError(t, err, "docker compose %v failed: %s", args, output)
 }
 
 func waitFor(t *testing.T, ctx context.Context, conn *pgx.Conn, query string) {
