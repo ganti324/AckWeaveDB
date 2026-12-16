@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestBodyForDebugLogRedactsSASL(t *testing.T) {
-	for _, command := range []string{"saslStart", "saslContinue"} {
+func TestBodyForDebugLogRedactsAuthenticationMaterial(t *testing.T) {
+	for _, command := range []string{"saslStart", "saslContinue", "createUser", "updateUser", "usersInfo"} {
 		t.Run(command, func(t *testing.T) {
 			const secret = "sensitive-authentication-payload"
 			body, err := wire.NewOpMsg(wirebson.MustDocument(command, int32(1), "payload", secret))

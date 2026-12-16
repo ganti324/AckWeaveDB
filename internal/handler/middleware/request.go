@@ -145,7 +145,7 @@ func (req *Request) Document() *wirebson.Document {
 
 func bodyForDebugLog(command string, body wire.MsgBody) string {
 	switch command {
-	case "saslStart", "saslContinue":
+	case "saslStart", "saslContinue", "createUser", "updateUser", "usersInfo":
 		return "[authentication payload redacted]"
 	default:
 		return body.StringIndent()
