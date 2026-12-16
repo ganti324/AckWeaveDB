@@ -161,6 +161,7 @@ func setupMCP(tb testing.TB, ctx context.Context) string {
 
 		PostgreSQLURL:          testutil.PostgreSQLURL(tb),
 		Auth:                   false,
+		ApplicationDatabase:    "",
 		ReplSetName:            "",
 		SessionCleanupInterval: 0,
 

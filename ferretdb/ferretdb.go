@@ -72,6 +72,9 @@ type Config struct {
 	// Require authenticated MongoDB TLS and verified PostgreSQL TLS.
 	RequireSecureTransport bool
 
+	// Restrict application users to this database. Requires RequireSecureTransport.
+	ApplicationDatabase string
+
 	// State directory. Required.
 	StateDir string
 
@@ -95,6 +98,10 @@ type FerretDB struct {
 
 // New creates a new instance of embedded FerretDB implementation.
 func New(config *Config) (*FerretDB, error) {
+	if config.ApplicationDatabase != "" && !config.RequireSecureTransport {
+		return nil, fmt.Errorf("application database authorization requires secure transport")
+	}
+
 	if config.RequireSecureTransport {
 		if !config.Auth {
 			return nil, fmt.Errorf("authentication must be enabled")
@@ -166,6 +173,7 @@ func New(config *Config) (*FerretDB, error) {
 
 		PostgreSQLURL:          config.PostgreSQLURL,
 		Auth:                   config.Auth,
+		ApplicationDatabase:    config.ApplicationDatabase,
 		ReplSetName:            "",
 		SessionCleanupInterval: 0,
 

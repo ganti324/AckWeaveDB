@@ -58,7 +58,7 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.NotEmpty(t, root)
 	primary := connect(t, ctx, primaryURL)
 	requireTLS(t, ctx, primary)
-	testEmbeddedSecureTransport(t, ctx, primaryURL)
+	testEmbeddedSecureTransport(t, ctx, primary, primaryURL)
 	waitFor(t, ctx, primary, `
 		SELECT count(*) = 2 FROM pg_stat_replication
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming' AND sync_state = 'quorum'
@@ -218,8 +218,10 @@ func TestWriteAcknowledgments(t *testing.T) {
 	testPointInTimeRecovery(t, ctx, primary, db, primaryURL, project, root)
 }
 
-func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primaryURL string) {
+func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {
 	t.Helper()
+
+	const appDB = "parrotdb_restricted"
 
 	certDir := os.Getenv("PARROTDB_LAB_CERT_DIR")
 	require.NotEmpty(t, certDir)
@@ -244,6 +246,7 @@ func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primaryURL s
 		TLSCertFile:            filepath.Join(certDir, "server.crt"),
 		TLSKeyFile:             filepath.Join(certDir, "server.key"),
 		RequireSecureTransport: true,
+		ApplicationDatabase:    appDB,
 		StateDir:               t.TempDir(),
 		Telemetry:              &telemetry,
 	})
@@ -287,6 +290,85 @@ func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primaryURL s
 		Password:      password,
 	}))
 	require.NoError(t, client.Database("admin").RunCommand(ctx, list).Err())
+	testApplicationAuthorization(t, ctx, primary, client, clientOptions, appDB, list)
+}
+
+func testApplicationAuthorization(
+	t *testing.T, ctx context.Context, primary *pgx.Conn, admin *mongo.Client,
+	clientOptions func() *options.ClientOptions, appDB string, list bson.Raw,
+) {
+	t.Helper()
+
+	_, err := primary.Exec(ctx, "CREATE ROLE parrotdb_app_read; CREATE ROLE parrotdb_app_write")
+	require.NoError(t, err)
+
+	newUser := func(name string) *mongo.Client {
+		password := rand.Text()
+		create := rawBSON(t, wirebson.MustDocument("createUser", name, "pwd", password, "roles", wirebson.MustArray()))
+		require.NoError(t, admin.Database("admin").RunCommand(ctx, create).Err())
+
+		return connectMongo(t, clientOptions().SetAuth(options.Credential{
+			AuthMechanism: "SCRAM-SHA-256",
+			AuthSource:    "admin",
+			Username:      name,
+			Password:      password,
+		}))
+	}
+
+	reader := newUser("lab_scoped_reader")
+	writer := newUser("lab_scoped_writer")
+	ungranted := newUser("lab_ungranted")
+
+	_, err = primary.Exec(ctx, `
+		GRANT parrotdb_app_read TO lab_scoped_reader;
+		GRANT parrotdb_app_write TO lab_scoped_writer;
+	`)
+	require.NoError(t, err)
+
+	requireUnauthorized := func(err error) {
+		var commandErr mongo.CommandError
+		require.ErrorAs(t, err, &commandErr)
+		require.Equal(t, "Unauthorized", commandErr.Name)
+	}
+
+	const collection = "data"
+	const otherDB = "parrotdb_private"
+
+	insert(t, ctx, admin.Database(otherDB).Collection(collection), "private")
+	insert(t, ctx, writer.Database(appDB).Collection(collection), "public")
+	insert(t, ctx, writer.Database(appDB).Collection(collection), "public")
+
+	public := rawBSON(t, wirebson.MustDocument("phase", "public"))
+	private := rawBSON(t, wirebson.MustDocument("phase", "private"))
+
+	for _, app := range []*mongo.Client{reader, writer} {
+		require.NoError(t, app.Database(appDB).Collection(collection).FindOne(ctx, public).Err())
+		requireUnauthorized(app.Database(otherDB).Collection(collection).FindOne(ctx, private).Err())
+		requireUnauthorized(app.Database("admin").RunCommand(ctx, list).Err())
+	}
+
+	cursor, err := reader.Database(appDB).Collection(collection).Find(ctx, public, options.Find().SetBatchSize(1))
+	require.NoError(t, err)
+
+	var documents []bson.Raw
+	require.NoError(t, cursor.All(ctx, &documents))
+	require.Len(t, documents, 2)
+
+	_, err = reader.Database(appDB).Collection(collection).InsertOne(ctx, public)
+	requireUnauthorized(err)
+	_, err = writer.Database(otherDB).Collection(collection).InsertOne(ctx, public)
+	requireUnauthorized(err)
+	requireUnauthorized(ungranted.Database(appDB).Collection(collection).FindOne(ctx, public).Err())
+
+	aggregate := rawBSON(t, wirebson.MustDocument(
+		"aggregate", collection, "pipeline", wirebson.MustArray(), "cursor", wirebson.MustDocument(),
+	))
+	requireUnauthorized(writer.Database(appDB).RunCommand(ctx, aggregate).Err())
+
+	_, err = primary.Exec(ctx, "REVOKE parrotdb_app_read FROM lab_scoped_reader")
+	require.NoError(t, err)
+	requireUnauthorized(reader.Database(appDB).Collection(collection).FindOne(ctx, public).Err())
+	t.Log("application authorization enforced access, write permissions, and live role revocation")
 }
 
 func testUserManagement(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {

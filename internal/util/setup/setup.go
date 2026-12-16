@@ -45,6 +45,7 @@ type SetupOpts struct {
 	// DocumentDB handler
 	PostgreSQLURL          string
 	Auth                   bool
+	ApplicationDatabase    string
 	ReplSetName            string
 	SessionCleanupInterval time.Duration
 
@@ -113,8 +114,9 @@ func Setup(ctx context.Context, opts *SetupOpts) *SetupResult {
 
 	//exhaustruct:enforce
 	res.docdbH, err = handler.New(&handler.NewOpts{
-		PostgreSQLURL: opts.PostgreSQLURL,
-		Auth:          opts.Auth,
+		PostgreSQLURL:       opts.PostgreSQLURL,
+		Auth:                opts.Auth,
+		ApplicationDatabase: opts.ApplicationDatabase,
 
 		// That might require a started listener.
 		// TODO https://github.com/FerretDB/FerretDB/issues/4965

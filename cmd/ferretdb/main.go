@@ -90,6 +90,8 @@ var cli struct {
 
 	RequireSecureTransport bool `default:"false" help:"Require authenticated MongoDB TLS and verified PostgreSQL TLS." group:"Interfaces"`
 
+	ApplicationDatabase string `help:"Restrict application users to this database; requires secure transport." group:"Interfaces"`
+
 	Mode     string `default:"${default_mode}" help:"${help_mode}"                           enum:"${enum_mode}"   group:"Miscellaneous"`
 	StateDir string `default:"."               help:"Process state directory."               group:"Miscellaneous"`
 	Auth     bool   `default:"true"            help:"Enable authentication (on by default)." group:"Miscellaneous" negatable:""`
@@ -385,6 +387,10 @@ func run() {
 		cli.PostgreSQLURL = strings.TrimSpace(string(cli.PostgreSQLURLFile))
 	}
 
+	if cli.ApplicationDatabase != "" && !cli.RequireSecureTransport {
+		log.Fatal("--application-database requires --require-secure-transport")
+	}
+
 	if cli.RequireSecureTransport {
 		if err := validateSecureTransport(); err != nil {
 			log.Fatalf("Secure transport required: %s", err)
@@ -530,6 +536,7 @@ func run() {
 
 		PostgreSQLURL:          cli.PostgreSQLURL,
 		Auth:                   cli.Auth,
+		ApplicationDatabase:    cli.ApplicationDatabase,
 		ReplSetName:            cli.Dev.ReplSetName,
 		SessionCleanupInterval: 0,
 

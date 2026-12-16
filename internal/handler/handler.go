@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -78,8 +79,11 @@ type Handler struct {
 type NewOpts struct {
 	PostgreSQLURL string
 	Auth          bool
-	TCPHost       string
-	ReplSetName   string
+	// ApplicationDatabase enables restricted data access for non-superusers when set.
+	ApplicationDatabase string
+
+	TCPHost     string
+	ReplSetName string
 
 	L             *slog.Logger
 	Metrics       *middleware.Metrics
@@ -91,6 +95,17 @@ type NewOpts struct {
 // New returns a new handler.
 // [Handler.Run] must be called on the returned value.
 func New(opts *NewOpts) (*Handler, error) {
+	if db := opts.ApplicationDatabase; db != "" {
+		if !opts.Auth {
+			return nil, fmt.Errorf("application database authorization requires authentication")
+		}
+
+		switch strings.ToLower(db) {
+		case "admin", "config", "local":
+			return nil, fmt.Errorf("application database cannot be a reserved database")
+		}
+	}
+
 	sessionTimeout := time.Duration(session.LogicalSessionTimeoutMinutes) * time.Minute
 
 	// we rely on on it in the `getLog` implementation
@@ -212,7 +227,11 @@ func (h *Handler) Handle(ctx context.Context, req *middleware.Request) (*middlew
 
 			h.L.DebugContext(ctx, "Authentication passed", slog.String("username", username))
 
-			if cmd.userAdmin {
+			if h.ApplicationDatabase != "" {
+				if err := h.authorizeApplication(ctx, req.Document(), username, cmd.userAdmin); err != nil {
+					return middleware.ResponseErr(req, mongoerrors.Make(ctx, err, msgCmd, h.L)), nil
+				}
+			} else if cmd.userAdmin {
 				var allowed bool
 
 				err := h.p.WithConn(func(conn *pgx.Conn) error {

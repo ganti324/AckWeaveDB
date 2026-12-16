@@ -61,6 +61,7 @@ Additionally:
 | `--proxy-tls-ca-file`        | Proxy TLS CA file path                                                                                                                       | `FERRETDB_PROXY_TLS_CA_FILE`        |                                              |
 | `--debug-addr`               | Listen address for HTTP handlers for metrics, pprof, etc<br />(set to empty value or `-` to disable)                                         | `FERRETDB_DEBUG_ADDR`               | `127.0.0.1:8088`<br />(`:8088` for Docker)   |
 | `--require-secure-transport` | Require authenticated MongoDB TLS and verified PostgreSQL TLS (see [TLS configuration](../security/tls-connections.md#require-verified-tls)) | `FERRETDB_REQUIRE_SECURE_TRANSPORT` | disabled                                     |
+| `--application-database`     | Restrict application access to one database (see [authorization](../security/authentication.md#restrict-application-users-to-one-database))  | `FERRETDB_APPLICATION_DATABASE`     | disabled                                     |
 
 ## Miscellaneous
 

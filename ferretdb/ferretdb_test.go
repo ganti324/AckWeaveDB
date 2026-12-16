@@ -53,6 +53,13 @@ func TestRequireSecureTransportValidation(t *testing.T) {
 		want   string
 	}{
 		{
+			name: "ApplicationDatabaseWithoutSecureTransport",
+			config: ferretdb.Config{
+				ApplicationDatabase: "orders",
+			},
+			want: "application database authorization requires secure transport",
+		},
+		{
 			name: "AuthenticationDisabled",
 			config: ferretdb.Config{
 				RequireSecureTransport: true,

@@ -398,6 +398,7 @@ func setupDataAPI(tb testing.TB, auth bool) (addr string, dbName string) {
 
 		PostgreSQLURL:          uri,
 		Auth:                   auth,
+		ApplicationDatabase:    "",
 		ReplSetName:            "",
 		SessionCleanupInterval: 0,
 
