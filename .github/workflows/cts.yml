@@ -32,6 +32,19 @@ jobs:
     permissions:
       contents: read
 
+    services:
+      postgres:
+        image: ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7
+        env:
+          POSTGRES_PASSWORD: cts-test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
     steps:
       # TODO https://github.com/FerretDB/github-actions/issues/211
       - name: Checkout code
@@ -43,42 +56,41 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
-      - name: Install Task
-        run: go generate -x
+      - name: Build CTS runner
+        run: go build -o ../bin/opendocdb-cts github.com/OpenDocDB/cts/opendocdb-cts
         working-directory: tools
 
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start environment
-        run: bin/task env-up-detach
-
-      - name: Run init
-        run: bin/task init
-
       - name: Build bin/ferretdb
-        run: bin/task build-host
-
-      - name: Wait for and setup environment
-        run: bin/task env-setup
-
-      - name: Start FerretDB (no auth) in the background
-        run: >
-          bin/ferretdb
-          --listen-addr=:27017
-          --proxy-addr=127.0.0.1:37017
-          --no-auth
-          --mode=diff-normal
-          --postgresql-url='postgres://username:password@127.0.0.1:5432/postgres'
-          2> ferretdb.log &
+        run: go build -o bin/ferretdb ./cmd/ferretdb
 
       - name: Run CTS
-        if: always()
-        run: bin/task cts
+        shell: bash
+        run: |
+          bin/ferretdb --listen-addr=127.0.0.1:27017 --debug-addr=- --telemetry=disable --no-auth \
+            --state-dir="$RUNNER_TEMP" \
+            --postgresql-url='postgres://postgres:cts-test@127.0.0.1:5432/postgres?sslmode=disable' \
+            > "$RUNNER_TEMP/ferretdb.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if (echo >/dev/tcp/127.0.0.1/27017) 2>/dev/null; then
+              bin/opendocdb-cts run --dir=website/docs/guides --uri=mongodb://127.0.0.1:27017/cts
+              exit
+            fi
+            if ! kill -0 "$server_pid"; then
+              break
+            fi
+            sleep 1
+          done
+          echo "ParrotDB did not start" >&2
+          exit 1
+
+      - name: Show ParrotDB log
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/ferretdb.log" ]; then
+            cat "$RUNNER_TEMP/ferretdb.log"
+          fi
 
       # we don't want them on CI
       - name: Clean test and fuzz caches
