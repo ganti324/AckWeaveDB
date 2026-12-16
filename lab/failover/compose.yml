@@ -1,6 +1,7 @@
 services:
   etcd-a:
     image: quay.io/coreos/etcd:v3.5.18
+    networks: [dcs]
     command:
       - /usr/local/bin/etcd
       - --name=etcd-a
@@ -20,6 +21,7 @@ services:
 
   etcd-b:
     image: quay.io/coreos/etcd:v3.5.18
+    networks: [dcs]
     command:
       - /usr/local/bin/etcd
       - --name=etcd-b
@@ -39,6 +41,7 @@ services:
 
   etcd-c:
     image: quay.io/coreos/etcd:v3.5.18
+    networks: [dcs]
     command:
       - /usr/local/bin/etcd
       - --name=etcd-c
@@ -75,6 +78,7 @@ services:
     networks:
       default:
         ipv4_address: 172.31.254.10
+      dcs: {}
     volumes:
       - primary:/var/lib/postgresql/data
     ports:
@@ -112,6 +116,7 @@ services:
     networks:
       default:
         ipv4_address: 172.31.254.11
+      dcs: {}
     ports:
       - "127.0.0.1::8008"
     depends_on:
@@ -149,6 +154,7 @@ services:
     networks:
       default:
         ipv4_address: 172.31.254.12
+      dcs: {}
     ports:
       - "127.0.0.1::8008"
     depends_on:
@@ -192,6 +198,8 @@ volumes:
   replica-b:
 
 networks:
+  dcs:
+    internal: true
   default:
     ipam:
       config:

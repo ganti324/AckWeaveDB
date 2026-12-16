@@ -34,4 +34,4 @@ for service in primary replica-a replica-b; do
   printf -v "$variable" 'http://%s' "$addr"
   export "$variable"
 done
-go test -buildvcs=false -count=1 -timeout=210s -v ./lab/failover
+go test -buildvcs=false -count=1 -timeout=300s -v ./lab/failover

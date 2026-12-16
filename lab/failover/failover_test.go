@@ -72,7 +72,7 @@ func TestPatroniFailover(t *testing.T) {
 	initialLeader := waitForLeader(t, ctx, restURLs, "")
 	waitForSyncStandby(t, ctx, restURLs)
 	docID := bson.NewObjectID()
-	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", docID, "before-failover"))
+	require.NoError(t, insertWithMajority(ctx, db, docID, "before-failover"))
 
 	killService(t, ctx, project, root, initialLeader)
 	newLeader := waitForLeader(t, ctx, restURLs, initialLeader)
@@ -82,7 +82,7 @@ func TestPatroniFailover(t *testing.T) {
 	coll := db.Collection("acknowledged")
 	waitForRead(t, ctx, coll, docID)
 	promotedWrite := bson.NewObjectID()
-	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", promotedWrite, "after-promotion"))
+	require.NoError(t, insertWithMajority(ctx, db, promotedWrite, "after-promotion"))
 
 	startService(t, ctx, project, root, initialLeader)
 	addr := runCompose(t, ctx, project, root, "port", initialLeader, "8008")
@@ -92,7 +92,46 @@ func TestPatroniFailover(t *testing.T) {
 
 	t.Log("the former primary rejoined as a standby; only one Patroni member reports the primary role")
 
-	testQuorumLoss(t, db, promotedWrite, primaryURL, project, root, restURLs)
+	partitionWrite := testLeaderPartition(t, db, promotedWrite, newLeader, primaryURL, project, root, restURLs)
+	testQuorumLoss(t, db, partitionWrite, primaryURL, project, root, restURLs)
+}
+
+func testLeaderPartition(
+	t *testing.T, db *mongo.Database, acknowledged bson.ObjectID, leader, primaryURL, project, root string,
+	restURLs map[string]string,
+) bson.ObjectID {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	container := strings.TrimSpace(runCompose(t, ctx, project, root, "ps", "-q", leader))
+	require.NotEmpty(t, container)
+
+	setNetwork := func(action string) {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, "docker", "network", action, project+"_dcs", container).CombinedOutput()
+		require.NoError(t, err, "docker network %s: %s", action, output)
+	}
+
+	setNetwork("disconnect")
+	replacement := waitForLeader(t, ctx, restURLs, leader)
+	assertNotWritable(t, ctx, project, root, leader)
+	waitForWritablePrimary(t, ctx, primaryURL)
+	waitForSyncStandby(t, ctx, restURLs)
+
+	waitForRead(t, ctx, db.Collection("acknowledged"), acknowledged)
+	partitionWrite := bson.NewObjectID()
+	require.NoError(t, insertWithMajority(ctx, db, partitionWrite, "during-leader-partition"))
+	assertNotWritable(t, ctx, project, root, leader)
+	t.Logf("%s accepted a majority write while %s was disconnected from etcd and not writable", replacement, leader)
+
+	setNetwork("connect")
+	waitForStreamingStandby(t, ctx, primaryURL, patroniMemberName(leader))
+	require.Equal(t, replacement, waitForLeader(t, ctx, restURLs, ""))
+	waitForRead(t, ctx, db.Collection("acknowledged"), partitionWrite)
+
+	return partitionWrite
 }
 
 func testQuorumLoss(
@@ -107,13 +146,7 @@ func testQuorumLoss(
 	waitForNoPrimary(t, ctx, restURLs)
 
 	for service := range restURLs {
-		runCompose(t, ctx, project, root, "exec", "-T", "-u", "postgres", service, "sh", "-ec", `
-			if /usr/lib/postgresql/17/bin/pg_ctl status -D "$PATRONI_POSTGRESQL_DATA_DIR"; then
-				test "$(psql -XAt -d postgres -c 'SELECT pg_is_in_recovery()')" = t
-			else
-				test "$?" -eq 3
-			fi
-		`)
+		assertNotWritable(t, ctx, project, root, service)
 	}
 
 	failedWrite := bson.NewObjectID()
@@ -136,8 +169,19 @@ func testQuorumLoss(
 	waitForRead(t, ctx, coll, acknowledged)
 	err = coll.FindOne(ctx, rawBSON(t, wirebson.MustDocument("_id", wirebson.ObjectID(failedWrite)))).Err()
 	require.ErrorIs(t, err, mongo.ErrNoDocuments)
-	require.NoError(t, insertWithMajority(ctx, db, "acknowledged", bson.NewObjectID(), "after-quorum-returned"))
+	require.NoError(t, insertWithMajority(ctx, db, bson.NewObjectID(), "after-quorum-returned"))
 	t.Logf("%s resumed writes after etcd quorum returned and retained the previously acknowledged write", leader)
+}
+
+func assertNotWritable(t *testing.T, ctx context.Context, project, root, service string) {
+	t.Helper()
+	runCompose(t, ctx, project, root, "exec", "-T", "-u", "postgres", service, "sh", "-ec", `
+		if /usr/lib/postgresql/17/bin/pg_ctl status -D "$PATRONI_POSTGRESQL_DATA_DIR"; then
+			test "$(psql -XAt -d postgres -c 'SELECT pg_is_in_recovery()')" = t
+		else
+			test "$?" -eq 3
+		fi
+	`)
 }
 
 func waitForNoPrimary(t *testing.T, ctx context.Context, restURLs map[string]string) {
@@ -224,9 +268,9 @@ func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
 	return client
 }
 
-func insertWithMajority(ctx context.Context, db *mongo.Database, collection string, id bson.ObjectID, phase string) error {
+func insertWithMajority(ctx context.Context, db *mongo.Database, id bson.ObjectID, phase string) error {
 	cmd, err := wirebson.MustDocument(
-		"insert", collection,
+		"insert", "acknowledged",
 		"documents", wirebson.MustArray(wirebson.MustDocument("_id", wirebson.ObjectID(id), "phase", phase)),
 		"writeConcern", wirebson.MustDocument("w", "majority"),
 	).Encode()
