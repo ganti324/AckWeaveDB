@@ -80,7 +80,15 @@ All users created within FerretDB are stored as PostgreSQL users.
 You may create new PostgreSQL users directly within FerretDB using the `createUser` command.
 Other user management commands are also available.
 
-If you are using the MongoDB Shell to connect to FerretDB, you can create a new user with the following command:
+:::warning
+ParrotDB does not enforce role-based restrictions on database or command access.
+Do not treat MongoDB user accounts as a multi-tenant authorization boundary.
+When `createUser` is called with empty or omitted roles, ParrotDB assigns default roles including
+`clusterAdmin`; that role is mapped to PostgreSQL `SUPERUSER`.
+Keep PostgreSQL inaccessible to application clients and restrict it to trusted ParrotDB hosts.
+:::
+
+The following MongoDB Shell example is for a disposable development instance only:
 
 ```js
 db.createUser({
@@ -89,11 +97,6 @@ db.createUser({
   roles: []
 })
 ```
-
-:::info
-Authorization is not yet supported.
-Set `role` as an empty array (`[]`) when creating a user.
-:::
 
 You may then connect to FerretDB using the new user credentials:
 
