@@ -26,7 +26,7 @@ Neither policy is applied to aggregation `$out`/`$merge`.
 Automatic primary failover is not built into ParrotDB itself.
 Sharding and a new consensus protocol are not implemented.
 The [replication lab](lab/replication/README.md) covers write durability, benchmarks, and a local
-physical backup/restore exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
+point-in-time recovery exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
 experimental externally managed Patroni/etcd/HAProxy setup.
 
 ## Upstream: FerretDB

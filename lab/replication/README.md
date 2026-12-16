@@ -41,18 +41,24 @@ throughput, latency, and allocations for local and quorum policies while both st
 Results are machine- and configuration-specific; this is a reproducible lab benchmark, not a
 production performance claim.
 
-The replication test also exercises a physical backup and restore.
-It runs `pg_basebackup` into a separate Docker volume, validates the backup with `pg_verifybackup`,
-stops the original primary and standbys, starts PostgreSQL from the backup, and verifies both a stored
-document and its collection durability metadata through ParrotDB.
+The replication test also exercises point-in-time recovery (PITR).
+It takes a physical backup with `pg_basebackup`, verifies it with `pg_verifybackup`, and archives
+PostgreSQL write-ahead log (WAL) segments to a separate Docker volume.
+After the backup, it inserts a document, creates a named restore point, then deletes that document
+and inserts another one.
+With the original cluster stopped, the test restores the backup and replays WAL to the named point.
+It verifies that the document written after the backup is recovered, the later insert is absent,
+and the collection durability metadata is preserved.
 It then restarts the original lab cluster so the benchmark can run.
-This validates a local recovery path only: the backup volume is on the same Docker host and is deleted
-when the lab exits.
-Production deployments need independent, off-host backup storage, retention and access controls, and
-regularly rehearsed restores.
+This validates a local recovery path only: the backup and WAL volumes are on the same Docker host
+and are deleted when the lab exits.
+Production deployments need independently protected, encrypted off-host storage for both backups
+and WAL, retention and access controls, and alerts for stalled archiving.
+Measure recovery point and recovery time objectives by rehearsing restores on separate infrastructure.
 See the PostgreSQL documentation for
 [`pg_basebackup`](https://www.postgresql.org/docs/17/app-pgbasebackup.html) and
-[`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html).
+[`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html),
+and [continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html).
 
 The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
 does not guarantee that the write survived on a standby if the primary is lost. A quorum write can

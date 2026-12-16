@@ -203,13 +203,14 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, policyCount)
 
-	testPhysicalBackupRestore(t, ctx, primary, primaryURL, project, root)
+	testPointInTimeRecovery(t, ctx, primary, db, primaryURL, project, root)
 }
 
-func testPhysicalBackupRestore(
+func testPointInTimeRecovery(
 	t *testing.T,
 	ctx context.Context,
 	primary *pgx.Conn,
+	db *mongo.Database,
 	primaryURL, project, root string,
 ) {
 	t.Helper()
@@ -229,6 +230,21 @@ func testPhysicalBackupRestore(
 	output, err = exec.CommandContext(ctx, "docker", verifyArgs...).CombinedOutput()
 	require.NoError(t, err, "pg_verifybackup failed: %s", output)
 
+	collection := db.Collection("default_writes")
+	insert(t, ctx, collection, "after-base-backup")
+	_, err = primary.Exec(ctx, "SELECT pg_create_restore_point('parrotdb_before_delete')")
+	require.NoError(t, err)
+
+	deleted, err := collection.DeleteOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "after-base-backup")))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, deleted.DeletedCount)
+	insert(t, ctx, collection, "after-restore-point")
+
+	var lastSegment string
+	require.NoError(t, primary.QueryRow(ctx, "SELECT pg_walfile_name(pg_switch_wal())").Scan(&lastSegment))
+	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1, true)).size > 0 IS TRUE", lastSegment)
+	compose(t, ctx, project, root, "exec", "-T", "primary", "touch", "/backup/basebackup/recovery.signal")
+
 	require.NoError(t, primary.Close(ctx))
 	compose(t, ctx, project, root, "stop", "primary", "replica-a", "replica-b")
 	compose(t, ctx, project, root, "up", "--wait", "restored")
@@ -241,6 +257,8 @@ func testPhysicalBackupRestore(
 	restoredURL.Host = string(bytes.TrimSpace(addr))
 
 	restoredPG := connect(t, ctx, restoredURL.String())
+	waitFor(t, ctx, restoredPG, "SELECT NOT pg_is_in_recovery()")
+
 	var durability string
 	require.NoError(t, restoredPG.QueryRow(ctx, `
 		SELECT durability FROM public.parrotdb_collection_durability
@@ -249,13 +267,15 @@ func testPhysicalBackupRestore(
 	require.Equal(t, "local", durability)
 
 	restoredClient := mongoClient(t, restoredURL.String())
-	var restoredDoc struct {
-		Phase string `bson:"phase"`
+	restored := restoredClient.Database(db.Name()).Collection(collection.Name())
+
+	for _, phase := range []string{"before-policy-table", "after-base-backup"} {
+		require.NoError(t, restored.FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", phase))).Err(), "%s", phase)
 	}
-	require.NoError(t, restoredClient.Database("parrotdb_lab").Collection("default_writes").
-		FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "before-policy-table"))).
-		Decode(&restoredDoc))
-	require.Equal(t, "before-policy-table", restoredDoc.Phase)
+
+	require.ErrorIs(t, restored.FindOne(ctx,
+		rawBSON(t, wirebson.MustDocument("phase", "after-restore-point"))).Err(), mongo.ErrNoDocuments)
+	t.Log("point-in-time recovery replayed the post-backup write and excluded the later deletion and insert")
 
 	require.NoError(t, restoredPG.Close(ctx))
 	compose(t, ctx, project, root, "stop", "restored")
@@ -441,7 +461,7 @@ func compose(t *testing.T, ctx context.Context, project, root string, args ...st
 	require.NoError(t, err, "docker compose %v failed: %s", args, output)
 }
 
-func waitFor(t *testing.T, ctx context.Context, conn *pgx.Conn, query string) {
+func waitFor(t *testing.T, ctx context.Context, conn *pgx.Conn, query string, args ...any) {
 	t.Helper()
 
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -449,7 +469,7 @@ func waitFor(t *testing.T, ctx context.Context, conn *pgx.Conn, query string) {
 
 	for {
 		var ok bool
-		require.NoError(t, conn.QueryRow(ctx, query).Scan(&ok))
+		require.NoError(t, conn.QueryRow(ctx, query, args...).Scan(&ok))
 
 		if ok {
 			return
