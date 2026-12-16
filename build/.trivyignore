@@ -8,3 +8,6 @@ CVE-2025-51471
 
 # https://nvd.nist.gov/vuln/detail/CVE-2025-63389
 CVE-2025-63389
+
+# No fixed version is published; this is only pulled by NFPM for package builds.
+GHSA-8r27-mm5g-38ww

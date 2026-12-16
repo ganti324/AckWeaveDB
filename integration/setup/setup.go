@@ -350,7 +350,6 @@ func cleanupCollection(tb testing.TB, ctx context.Context, collection *mongo.Col
 
 	if IsYugabyteDB(tb) {
 		// dropping collection or database fails for ferretdb-yugabytedb
-		// TODO https://github.com/yugabyte/yugabyte-db/issues/27698
 		_, err := collection.DeleteMany(ctx, bson.D{})
 		require.NoError(tb, err)
 
@@ -371,7 +370,6 @@ func cleanupDatabase(tb testing.TB, ctx context.Context, database *mongo.Databas
 
 	if IsYugabyteDB(tb) {
 		// dropping collection or database fails for ferretdb-yugabytedb
-		// TODO https://github.com/yugabyte/yugabyte-db/issues/27698
 		var collections []string
 		collections, err = database.ListCollectionNames(ctx, bson.D{})
 		require.NoError(tb, err)

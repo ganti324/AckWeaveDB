@@ -1,4 +1,4 @@
-// Copyright 2026 ParrotDB contributors.
+// Copyright 2021 FerretDB Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -47,25 +47,36 @@ func (p *Pool) SetCollectionDurability(ctx context.Context, database, collection
 
 	return p.WithConn(func(conn *pgx.Conn) error {
 		return p.withSynchronousCommit(ctx, conn, setting, func() error {
-			_, err := conn.Exec(ctx, `
+			_, err := conn.Exec(
+				ctx,
+				`
 				CREATE TABLE IF NOT EXISTS `+collectionDurabilityTable+` (
 					database_name text NOT NULL,
 					collection_name text NOT NULL,
 					durability text NOT NULL CHECK (durability IN ('local', 'quorum')),
 					PRIMARY KEY (database_name, collection_name)
 				)
-			`)
+				`,
+			)
 			if err != nil {
 				return lazyerrors.Error(err)
 			}
+
 			p.durabilityTableExists.Store(true)
 
-			_, err = conn.Exec(ctx, `
+			_, err = conn.Exec(
+				ctx,
+				`
 				INSERT INTO `+collectionDurabilityTable+` (database_name, collection_name, durability)
 				VALUES ($1, $2, $3)
 				ON CONFLICT (database_name, collection_name)
 				DO UPDATE SET durability = EXCLUDED.durability
-			`, database, collection, durability)
+				`,
+				database,
+				collection,
+				durability,
+			)
+
 			return err
 		})
 	})
@@ -79,10 +90,16 @@ func (p *Pool) DeleteCollectionDurability(ctx context.Context, database, collect
 			return err
 		}
 
-		_, err = conn.Exec(ctx, `
+		_, err = conn.Exec(
+			ctx,
+			`
 			DELETE FROM `+collectionDurabilityTable+`
 			WHERE database_name = $1 AND collection_name = $2
-		`, database, collection)
+			`,
+			database,
+			collection,
+		)
+
 		return err
 	})
 }
@@ -95,10 +112,15 @@ func (p *Pool) DeleteDatabaseDurability(ctx context.Context, database string) er
 			return err
 		}
 
-		_, err = conn.Exec(ctx, `
+		_, err = conn.Exec(
+			ctx,
+			`
 			DELETE FROM `+collectionDurabilityTable+`
 			WHERE database_name = $1
-		`, database)
+			`,
+			database,
+		)
+
 		return err
 	})
 }
@@ -115,6 +137,7 @@ func (p *Pool) RenameCollectionDurability(ctx context.Context, database, source,
 		if err != nil {
 			return lazyerrors.Error(err)
 		}
+
 		defer func() {
 			rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -125,18 +148,29 @@ func (p *Pool) RenameCollectionDurability(ctx context.Context, database, source,
 			}
 		}()
 
-		if _, err = tx.Exec(ctx, `
+		if _, err = tx.Exec(
+			ctx,
+			`
 			DELETE FROM `+collectionDurabilityTable+`
 			WHERE database_name = $1 AND collection_name = $2
-		`, database, target); err != nil {
+			`,
+			database,
+			target,
+		); err != nil {
 			return lazyerrors.Error(err)
 		}
 
-		if _, err = tx.Exec(ctx, `
+		if _, err = tx.Exec(
+			ctx,
+			`
 			UPDATE `+collectionDurabilityTable+`
 			SET collection_name = $3
 			WHERE database_name = $1 AND collection_name = $2
-		`, database, source, target); err != nil {
+			`,
+			database,
+			source,
+			target,
+		); err != nil {
 			return lazyerrors.Error(err)
 		}
 
@@ -161,6 +195,7 @@ func (p *Pool) WithCollectionWrite(
 				return err
 			}
 		}
+
 		if durability == "" {
 			return f(conn)
 		}
@@ -169,11 +204,15 @@ func (p *Pool) WithCollectionWrite(
 		if !ok {
 			return fmt.Errorf("unknown stored collection durability %q", durability)
 		}
+
 		if durability == DurabilityQuorum {
 			var synchronousStandbys string
-			if err := conn.QueryRow(ctx, `SELECT current_setting('synchronous_standby_names')`).Scan(&synchronousStandbys); err != nil {
-				return lazyerrors.Error(err)
+			if queryErr := conn.QueryRow(ctx, `
+				SELECT current_setting('synchronous_standby_names')
+			`).Scan(&synchronousStandbys); queryErr != nil {
+				return lazyerrors.Error(queryErr)
 			}
+
 			if strings.TrimSpace(synchronousStandbys) == "" {
 				return fmt.Errorf("quorum durability requires PostgreSQL synchronous_standby_names to be configured")
 			}
@@ -200,18 +239,22 @@ func (p *Pool) withSynchronousCommit(ctx context.Context, conn *pgx.Conn, settin
 	if _, err = conn.Exec(ctx, `SET synchronous_commit TO '`+setting+`'`); err != nil {
 		setErr := err
 		resetErr := resetSynchronousCommit(conn)
+
 		return errors.Join(setErr, resetErr)
 	}
 
 	defer func() {
 		panicValue := recover()
+
 		resetErr := resetSynchronousCommit(conn)
 		if resetErr != nil {
 			err = errors.Join(err, fmt.Errorf("reset PostgreSQL synchronous_commit: %w", resetErr))
+
 			if panicValue != nil {
 				p.l.ErrorContext(ctx, "Failed to reset PostgreSQL synchronous_commit after panic", "error", resetErr)
 			}
 		}
+
 		if panicValue != nil {
 			panic(panicValue)
 		}
@@ -226,21 +269,30 @@ func (p *Pool) collectionDurability(ctx context.Context, conn *pgx.Conn, databas
 		if err != nil {
 			return "", lazyerrors.Error(err)
 		}
+
 		if !exists {
 			return "", nil
 		}
+
 		p.durabilityTableExists.Store(true)
 	}
 
 	var durability Durability
-	err := conn.QueryRow(ctx, `
+
+	err := conn.QueryRow(
+		ctx,
+		`
 		SELECT durability
 		FROM `+collectionDurabilityTable+`
 		WHERE database_name = $1 AND collection_name = $2
-	`, database, collection).Scan(&durability)
+		`,
+		database,
+		collection,
+	).Scan(&durability)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
+
 	if err != nil {
 		return "", lazyerrors.Error(err)
 	}
@@ -251,6 +303,7 @@ func (p *Pool) collectionDurability(ctx context.Context, conn *pgx.Conn, databas
 func collectionDurabilityTableExists(ctx context.Context, conn *pgx.Conn) (bool, error) {
 	var exists bool
 	err := conn.QueryRow(ctx, `SELECT to_regclass('`+collectionDurabilityTable+`') IS NOT NULL`).Scan(&exists)
+
 	return exists, err
 }
 
@@ -259,5 +312,6 @@ func resetSynchronousCommit(conn *pgx.Conn) error {
 	defer cancel()
 
 	_, err := conn.Exec(ctx, "RESET synchronous_commit")
+
 	return err
 }

@@ -92,7 +92,7 @@ func (s *server) handle(ctx context.Context, reqDoc *wirebson.Document) (*mcp.Ca
 		return nil, err
 	}
 
-	res := &mcp.CallToolResultFor[any]{
+	res := &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: string(b)}},
 		IsError: !resp.OK(),
 	}

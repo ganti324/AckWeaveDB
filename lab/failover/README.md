@@ -1,6 +1,6 @@
 # ParrotDB failover lab
 
-Run from the repository root with Go 1.25+, Docker Compose v2 and `openssl`:
+Run from the repository root with Go 1.26.12+, Docker Compose v2 and `openssl`:
 
 ```sh
 bash lab/failover/run.sh

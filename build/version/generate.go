@@ -40,6 +40,27 @@ func runGit(args ...string) []byte {
 	return b
 }
 
+// versionFromGit returns the git describe version or a valid development version when no tags exist.
+func versionFromGit() []byte {
+	cmd := exec.Command("git", "describe", "--dirty")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+
+	b, err := cmd.Output()
+	if err == nil {
+		return b
+	}
+
+	if !strings.Contains(stderr.String(), "No names found") {
+		panic(fmt.Sprintf("Failed to run %q: %s: %s", strings.Join(cmd.Args, " "), err, stderr.String()))
+	}
+
+	commit := strings.TrimSpace(string(runGit("rev-parse", "--short=12", "HEAD")))
+	log.Printf("No version tags are available; using v0.0.0+g%s", commit)
+
+	return []byte(fmt.Sprintf("v0.0.0+g%s\n", commit))
+}
+
 // saveFile stores the given bytes in the given file with logging.
 func saveFile(b []byte, filename string) {
 	log.Printf("%s: %s", filename, b)
@@ -56,7 +77,7 @@ func main() {
 	go func() {
 		defer wg.Done()
 
-		saveFile(runGit("describe", "--dirty"), "version.txt")
+		saveFile(versionFromGit(), "version.txt")
 	}()
 
 	// git rev-parse HEAD > commit.txt

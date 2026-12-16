@@ -1,4 +1,16 @@
-// SPDX-License-Identifier: Apache-2.0
+// Copyright 2021 FerretDB Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 package failover_test
 
@@ -14,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FerretDB/wire/wirebson"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -34,6 +47,7 @@ func TestPatroniFailover(t *testing.T) {
 
 	project := os.Getenv("PARROTDB_FAILOVER_PROJECT")
 	root := os.Getenv("PARROTDB_FAILOVER_ROOT")
+
 	require.NotEmpty(t, project)
 	require.NotEmpty(t, root)
 
@@ -48,10 +62,10 @@ func TestPatroniFailover(t *testing.T) {
 
 	client := mongoClient(t, primaryURL)
 	db := client.Database("parrotdb_failover")
-	require.NoError(t, db.RunCommand(ctx, bson.D{
-		{Key: "create", Value: "acknowledged"},
-		{Key: "durability", Value: "quorum"},
-	}).Err())
+	require.NoError(t, db.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
+		"create", "acknowledged",
+		"durability", "quorum",
+	))).Err())
 
 	initialLeader := waitForLeader(t, ctx, restURLs, "")
 	waitForSyncStandby(t, ctx, restURLs)
@@ -60,6 +74,7 @@ func TestPatroniFailover(t *testing.T) {
 
 	killService(t, ctx, project, root, initialLeader)
 	newLeader := waitForLeader(t, ctx, restURLs, initialLeader)
+	waitForWritablePrimary(t, ctx, primaryURL)
 	t.Logf("Patroni promoted %s after primary %s was killed", newLeader, initialLeader)
 
 	coll := db.Collection("acknowledged")
@@ -93,8 +108,9 @@ func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
 	})
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+
 	go func() {
 		defer close(done)
 		f.Run(ctx)
@@ -107,20 +123,25 @@ func mongoClient(t *testing.T, primaryURL string) *mongo.Client {
 	client, err := mongo.Connect(options.Client().ApplyURI(f.MongoDBURI()).SetRetryWrites(false))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		require.NoError(t, client.Disconnect(ctx))
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancelCleanup()
+		require.NoError(t, client.Disconnect(cleanupCtx))
 	})
 
 	return client
 }
 
 func insertWithMajority(ctx context.Context, db *mongo.Database, collection string, id bson.ObjectID, phase string) error {
-	return db.RunCommand(ctx, bson.D{
-		{Key: "insert", Value: collection},
-		{Key: "documents", Value: bson.A{bson.D{{Key: "_id", Value: id}, {Key: "phase", Value: phase}}}},
-		{Key: "writeConcern", Value: bson.D{{Key: "w", Value: "majority"}}},
-	}).Err()
+	cmd, err := wirebson.MustDocument(
+		"insert", collection,
+		"documents", wirebson.MustArray(wirebson.MustDocument("_id", wirebson.ObjectID(id), "phase", phase)),
+		"writeConcern", wirebson.MustDocument("w", "majority"),
+	).Encode()
+	if err != nil {
+		return err
+	}
+
+	return db.RunCommand(ctx, bson.Raw(cmd)).Err()
 }
 
 func waitForLeader(t *testing.T, ctx context.Context, restURLs map[string]string, previous string) string {
@@ -143,6 +164,45 @@ func waitForLeader(t *testing.T, ctx context.Context, restURLs map[string]string
 	}
 }
 
+func waitForWritablePrimary(t *testing.T, ctx context.Context, dsn string) {
+	t.Helper()
+
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	var lastErr error
+
+	for {
+		conn, err := pgx.Connect(ctx, dsn)
+		if err == nil {
+			var inRecovery bool
+			err = conn.QueryRow(ctx, "SELECT pg_is_in_recovery()").Scan(&inRecovery)
+			closeErr := conn.Close(ctx)
+
+			if err == nil && !inRecovery {
+				if closeErr != nil {
+					t.Logf("closing writable-primary probe: %v", closeErr)
+				}
+
+				return
+			}
+
+			lastErr = errors.Join(err, closeErr)
+			if lastErr == nil {
+				lastErr = errors.New("PostgreSQL is still in recovery")
+			}
+		} else {
+			lastErr = err
+		}
+
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for writable PostgreSQL primary: %v (last error: %v)", ctx.Err(), lastErr)
+		case <-ticker.C:
+		}
+	}
+}
+
 func currentLeader(restURLs map[string]string) string {
 	var leaders []string
 	client := &http.Client{Timeout: time.Second}
@@ -158,6 +218,7 @@ func currentLeader(restURLs map[string]string) string {
 			continue
 		}
 		_ = resp.Body.Close()
+
 		if resp.StatusCode == http.StatusOK {
 			leaders = append(leaders, service)
 		}
@@ -181,6 +242,7 @@ func waitForSyncStandby(t *testing.T, ctx context.Context, restURLs map[string]s
 	}
 
 	client := &http.Client{Timeout: time.Second}
+
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -194,6 +256,7 @@ func waitForSyncStandby(t *testing.T, ctx context.Context, restURLs map[string]s
 			var status cluster
 			err = json.NewDecoder(resp.Body).Decode(&status)
 			_ = resp.Body.Close()
+
 			if err != nil {
 				continue
 			}
@@ -220,10 +283,11 @@ func waitForRead(t *testing.T, ctx context.Context, coll *mongo.Collection, id b
 	defer ticker.Stop()
 
 	for {
-		err := coll.FindOne(ctx, bson.D{{Key: "_id", Value: id}}).Err()
+		err := coll.FindOne(ctx, rawBSON(t, wirebson.MustDocument("_id", wirebson.ObjectID(id)))).Err()
 		if err == nil {
 			return
 		}
+
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			t.Fatalf("majority-acknowledged document %s was lost after promotion", id)
 		}
@@ -252,7 +316,8 @@ func waitForStreamingStandby(t *testing.T, ctx context.Context, dsn, member stri
 					WHERE application_name = $1 AND state = 'streaming'
 				)
 			`, member).Scan(&streaming)
-			_ = conn.Close(context.Background())
+			_ = conn.Close(t.Context())
+
 			if err == nil && streaming {
 				return
 			}
@@ -297,7 +362,16 @@ func runCompose(t *testing.T, ctx context.Context, project, root string, args ..
 
 	output, err := exec.CommandContext(ctx, "docker", commandArgs...).CombinedOutput()
 	require.NoError(t, err, "%s", output)
+
 	if len(output) != 0 {
 		t.Logf("docker compose %s: %s", args[0], output)
 	}
+}
+
+func rawBSON(t testing.TB, doc *wirebson.Document) bson.Raw {
+	t.Helper()
+	raw, err := doc.Encode()
+	require.NoError(t, err)
+
+	return bson.Raw(raw)
 }

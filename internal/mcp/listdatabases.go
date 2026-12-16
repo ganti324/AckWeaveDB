@@ -22,10 +22,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type listDatabasesArgs struct{}
+
 // listDatabases returns a list of databases.
-func (s *server) listDatabases(ctx context.Context, _ *mcp.ServerSession, params *mcp.CallToolParamsFor[any]) (*mcp.CallToolResult, error) { //nolint:lll // for readability
+func (s *server) listDatabases(ctx context.Context, _ *mcp.CallToolRequest, args listDatabasesArgs) (*mcp.CallToolResult, any, error) { //nolint:lll // for readability
 	if s.l.Enabled(ctx, slog.LevelDebug) {
-		s.l.DebugContext(ctx, "listDatabases", slog.Any("params", params))
+		s.l.DebugContext(ctx, "listDatabases", slog.Any("params", args))
 	}
 
 	req := wirebson.MustDocument(
@@ -33,5 +35,7 @@ func (s *server) listDatabases(ctx context.Context, _ *mcp.ServerSession, params
 		"$db", "admin",
 	)
 
-	return s.handle(ctx, req)
+	result, err := s.handle(ctx, req)
+
+	return result, nil, err
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 ParrotDB contributors.
+// Copyright 2021 FerretDB Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -81,11 +81,14 @@ func TestParseWriteConcern(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+
 			if tt.wantSet {
 				require.NotNil(t, got)
 				require.Equal(t, tt.want, *got)
+
 				return
 			}
+
 			require.Nil(t, got)
 		})
 	}

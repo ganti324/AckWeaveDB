@@ -18,7 +18,7 @@
 //
 // The following generated text files may be present in this (`build/version`) directory during building:
 //   - version.txt (required) contains information about the FerretDB version in a format
-//     similar to `git describe` output: `v<major>.<minor>.<patch>`.
+//     similar to `git describe`; without tags, it uses `v0.0.0+g<commit>`.
 //   - commit.txt (optional) contains information about the source git commit.
 //   - branch.txt (optional) contains information about the source git branch.
 //   - package.txt (optional) contains package type (e.g. "deb", "rpm", "docker", etc).

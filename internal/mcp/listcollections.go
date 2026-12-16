@@ -28,15 +28,17 @@ type listCollectionsArgs struct {
 }
 
 // find returns documents from the collection.
-func (s *server) listCollections(ctx context.Context, _ *mcp.ServerSession, params *mcp.CallToolParamsFor[listCollectionsArgs]) (*mcp.CallToolResult, error) { //nolint:lll // for readability
+func (s *server) listCollections(ctx context.Context, _ *mcp.CallToolRequest, args listCollectionsArgs) (*mcp.CallToolResult, any, error) { //nolint:lll // for readability
 	if s.l.Enabled(ctx, slog.LevelDebug) {
-		s.l.DebugContext(ctx, "listCollections", slog.Any("params", params))
+		s.l.DebugContext(ctx, "listCollections", slog.Any("params", args))
 	}
 
 	req := wirebson.MustDocument(
 		"listCollections", int64(1),
-		"$db", params.Arguments.Database,
+		"$db", args.Database,
 	)
 
-	return s.handle(ctx, req)
+	result, err := s.handle(ctx, req)
+
+	return result, nil, err
 }

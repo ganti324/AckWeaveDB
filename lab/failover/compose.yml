@@ -87,7 +87,13 @@ services:
       etcd-c:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)",
+        ]
       interval: 2s
       timeout: 3s
       retries: 60
@@ -118,7 +124,13 @@ services:
       primary:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)",
+        ]
       interval: 2s
       timeout: 3s
       retries: 60
@@ -149,7 +161,13 @@ services:
       primary:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)",
+        ]
       interval: 2s
       timeout: 3s
       retries: 60

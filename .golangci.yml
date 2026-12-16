@@ -58,6 +58,8 @@ linters-settings:
           - "!**/internal/util/logging/*.go"
           - "!**/internal/util/scram/*.go"
           - "!**/internal/util/testutil/*.go"
+          - "!**/lab/failover/*_test.go"
+          - "!**/lab/replication/*_test.go"
         deny:
           - pkg: github.com/FerretDB/wire/wirebson
       documentdb:

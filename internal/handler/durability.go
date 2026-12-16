@@ -1,4 +1,4 @@
-// Copyright 2026 ParrotDB contributors.
+// Copyright 2021 FerretDB Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,6 +29,7 @@ func parseDurability(doc wirebson.AnyDocument) (documentdb.Durability, error) {
 	if err != nil {
 		return "", lazyerrors.Error(err)
 	}
+
 	if valueAny == nil {
 		return "", nil
 	}
@@ -54,6 +55,7 @@ func parseWriteConcern(doc wirebson.AnyDocument) (*documentdb.Durability, error)
 	if err != nil {
 		return nil, lazyerrors.Error(err)
 	}
+
 	if value == nil {
 		return nil, nil
 	}
@@ -69,7 +71,7 @@ func parseWriteConcern(doc wirebson.AnyDocument) (*documentdb.Durability, error)
 		return nil, lazyerrors.Error(err)
 	}
 
-	for _, field := range decoded.FieldNames() {
+	for field := range decoded.Fields() {
 		if field != "w" {
 			msg := fmt.Sprintf("Unsupported writeConcern option %q; only \"w\" is supported", field)
 			return nil, lazyerrors.Error(mongoerrors.NewWithArgument(mongoerrors.ErrInvalidOptions, msg, "writeConcern"))
@@ -82,6 +84,7 @@ func parseWriteConcern(doc wirebson.AnyDocument) (*documentdb.Durability, error)
 	}
 
 	var durability documentdb.Durability
+
 	switch w {
 	case int32(1), int64(1):
 		durability = documentdb.DurabilityLocal

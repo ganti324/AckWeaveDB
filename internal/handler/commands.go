@@ -67,7 +67,6 @@ func (h *Handler) initCommands() {
 			Help:      "", // hidden
 		},
 		"bulkWrite": {
-			// TODO https://github.com/documentdb/documentdb/issues/108
 			// TODO https://github.com/FerretDB/FerretDB/issues/4910
 			Help: "", // hidden while not implemented
 		},

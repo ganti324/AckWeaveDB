@@ -30,16 +30,18 @@ type findArgs struct {
 }
 
 // find returns documents from the collection.
-func (s *server) find(ctx context.Context, _ *mcp.ServerSession, params *mcp.CallToolParamsFor[findArgs]) (*mcp.CallToolResult, error) { //nolint:lll // for readability
+func (s *server) find(ctx context.Context, _ *mcp.CallToolRequest, args findArgs) (*mcp.CallToolResult, any, error) { //nolint:lll // for readability
 	if s.l.Enabled(ctx, slog.LevelDebug) {
-		s.l.DebugContext(ctx, "find", slog.Any("params", params))
+		s.l.DebugContext(ctx, "find", slog.Any("params", args))
 	}
 
 	req := wirebson.MustDocument(
-		"find", params.Arguments.Collection,
-		"limit", params.Arguments.Limit,
-		"$db", params.Arguments.Database,
+		"find", args.Collection,
+		"limit", args.Limit,
+		"$db", args.Database,
 	)
 
-	return s.handle(ctx, req)
+	result, err := s.handle(ctx, req)
+
+	return result, nil, err
 }
