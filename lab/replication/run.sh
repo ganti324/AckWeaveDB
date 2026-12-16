@@ -50,6 +50,9 @@ postgres_url() {
 }
 export PARROTDB_LAB_PRIMARY
 PARROTDB_LAB_PRIMARY=$(postgres_url primary)
-go test -buildvcs=false -count=1 -timeout=90s -v ./lab/replication
+go test -buildvcs=false -run '^TestWriteAcknowledgments$' -count=1 -timeout=90s -v ./lab/replication
 PARROTDB_LAB_PRIMARY=$(postgres_url primary)
+if [ -n "${PARROTDB_LAB_BASELINE:-}${PARROTDB_LAB_CANDIDATE:-}" ]; then
+  go test -buildvcs=false -run '^TestBinaryUpgradeRollback$' -count=1 -timeout=60s -v ./lab/replication
+fi
 go test -buildvcs=false -run '^$' -bench=BenchmarkWritePolicies -benchtime=2s -count=1 -timeout=90s -v ./lab/replication

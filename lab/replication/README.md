@@ -65,6 +65,13 @@ See the PostgreSQL documentation for
 [`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html),
 and [continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html).
 
+The hosted lab also rehearses replacing and rolling back the ParrotDB binary from baseline `8c9be724` without
+changing the PostgreSQL or DocumentDB versions. To run it locally, set `PARROTDB_LAB_BASELINE` and `PARROTDB_LAB_CANDIDATE` to the
+absolute paths of two standalone binaries built from the revisions being tested, then run the same lab script.
+It writes using the baseline, reads that write and adds another using the candidate, then rolls back and verifies
+both writes are readable and a new write succeeds. All three stages check that the quorum collection policy survives.
+This is a binary-only rehearsal, not proof that PostgreSQL or DocumentDB can be downgraded in place.
+
 The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
 does not guarantee that the write survived on a standby if the primary is lost. A quorum write can
 wait if neither standby can apply it; a client timeout does not establish that the write rolled back.

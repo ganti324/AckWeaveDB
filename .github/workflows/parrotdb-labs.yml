@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -28,7 +30,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Build upgrade and rollback binaries
+        run: |
+          mkdir "$RUNNER_TEMP/rollback-source"
+          git -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.required=false \
+            archive 8c9be7243a4bf6e413a886a9f9c8eac596a9e862 | tar -x -C "$RUNNER_TEMP/rollback-source"
+          (cd "$RUNNER_TEMP/rollback-source" && go build -buildvcs=false -o "$RUNNER_TEMP/parrotdb-baseline" ./cmd/ferretdb)
+          go build -o "$RUNNER_TEMP/parrotdb-candidate" ./cmd/ferretdb
+
       - name: Run replication lab
+        env:
+          PARROTDB_LAB_BASELINE: ${{ runner.temp }}/parrotdb-baseline
+          PARROTDB_LAB_CANDIDATE: ${{ runner.temp }}/parrotdb-candidate
         run: bash lab/replication/run.sh
 
       - name: Run failover lab
