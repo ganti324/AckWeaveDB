@@ -37,6 +37,9 @@ services:
       - -ec
       - |
         install -d -m 700 -o postgres -g postgres /archive/wal
+        install -d -m 700 -o postgres -g postgres /tmp/parrotdb-tls
+        install -m 644 -o postgres -g postgres /tls-input/server.crt /tmp/parrotdb-tls/server.crt
+        install -m 600 -o postgres -g postgres /tls-input/server.key /tmp/parrotdb-tls/server.key
         printf '%s\n' 'printf "\nhost replication lab all scram-sha-256\n" >> "$$PGDATA/pg_hba.conf"' \
           > /docker-entrypoint-initdb.d/zz-parrotdb-replication.sh
         exec docker-entrypoint.sh "$$@"
@@ -53,10 +56,17 @@ services:
       - "archive_mode=on"
       - -c
       - 'archive_command=cp "%p" "/archive/wal/%f.tmp" && mv "/archive/wal/%f.tmp" "/archive/wal/%f"'
+      - -c
+      - "ssl=on"
+      - -c
+      - "ssl_cert_file=/tmp/parrotdb-tls/server.crt"
+      - -c
+      - "ssl_key_file=/tmp/parrotdb-tls/server.key"
     volumes:
       - primary:/var/lib/postgresql/data
       - physical-backup:/backup
       - wal-archive:/archive
+      - ${PARROTDB_LAB_CERT_DIR:?run lab/replication/run.sh}:/tls-input:ro
 
   replica-a:
     <<: *standby
@@ -77,6 +87,15 @@ services:
   restored:
     <<: *postgres
     profiles: ["backup-restore"]
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        install -d -m 700 -o postgres -g postgres /tmp/parrotdb-tls
+        install -m 644 -o postgres -g postgres /tls-input/server.crt /tmp/parrotdb-tls/server.crt
+        install -m 600 -o postgres -g postgres /tls-input/server.key /tmp/parrotdb-tls/server.key
+        exec docker-entrypoint.sh "$$@"
+      - --
     command:
       - postgres
       - -c
@@ -89,9 +108,16 @@ services:
       - "recovery_target_name=parrotdb_before_delete"
       - -c
       - "recovery_target_action=promote"
+      - -c
+      - "ssl=on"
+      - -c
+      - "ssl_cert_file=/tmp/parrotdb-tls/server.crt"
+      - -c
+      - "ssl_key_file=/tmp/parrotdb-tls/server.key"
     volumes:
       - physical-backup:/var/lib/postgresql/data
       - wal-archive:/archive:ro
+      - ${PARROTDB_LAB_CERT_DIR:?run lab/replication/run.sh}:/tls-input:ro
     environment:
       <<: *pg-env
       PGDATA: /var/lib/postgresql/data/basebackup

@@ -6,8 +6,10 @@ Run from the repository root with Go 1.26.12+, Docker Compose v2 and `openssl`:
 bash lab/replication/run.sh
 ```
 
-The script starts a disposable PostgreSQL 17 + DocumentDB primary and two physical streaming standbys.
-It uses random loopback ports and throwaway credentials, and removes its containers and volumes on exit.
+The script generates a disposable TLS CA and PostgreSQL server certificate, then starts a PostgreSQL 17 +
+DocumentDB primary and two physical streaming standbys.
+ParrotDB connections to PostgreSQL require `sslmode=verify-full` against that CA.
+The lab uses random loopback ports and throwaway credentials, and removes its containers and volumes on exit.
 The Go test starts one embedded ParrotDB server and uses a MongoDB driver to create collections with
 different durability policies:
 

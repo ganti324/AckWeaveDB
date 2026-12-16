@@ -55,6 +55,7 @@ func TestWriteAcknowledgments(t *testing.T) {
 	root := os.Getenv("PARROTDB_LAB_ROOT")
 	require.NotEmpty(t, root)
 	primary := connect(t, ctx, primaryURL)
+	requireTLS(t, ctx, primary)
 	waitFor(t, ctx, primary, `
 		SELECT count(*) = 2 FROM pg_stat_replication
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming' AND sync_state = 'quorum'
@@ -358,6 +359,7 @@ func testPointInTimeRecovery(
 	restoredURL.Host = string(bytes.TrimSpace(addr))
 
 	restoredPG := connect(t, ctx, restoredURL.String())
+	requireTLS(t, ctx, restoredPG)
 	waitFor(t, ctx, restoredPG, "SELECT NOT pg_is_in_recovery()")
 
 	var durability string
@@ -452,6 +454,14 @@ func connect(t testing.TB, ctx context.Context, dsn string) *pgx.Conn {
 	})
 
 	return conn
+}
+
+func requireTLS(t testing.TB, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+
+	var tlsEnabled bool
+	require.NoError(t, conn.QueryRow(ctx, "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").Scan(&tlsEnabled))
+	require.True(t, tlsEnabled, "PostgreSQL connection must use TLS")
 }
 
 func mongoClient(t testing.TB, primaryURL string) *mongo.Client {
