@@ -31,7 +31,7 @@ env:
   GOLANGCI_LINT_CACHE: /home/runner/go/cache/lint
   GOMODCACHE: /home/runner/go/mod
   GOPROXY: https://proxy.golang.org
-  GOTOOLCHAIN: auto
+  GOTOOLCHAIN: local
 
 jobs:
   run:
@@ -56,9 +56,7 @@ jobs:
         run: git checkout -b $BRANCH
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: integration
+        uses: ./.github/actions/setup-go
 
       - name: Install Task
         run: go generate -x

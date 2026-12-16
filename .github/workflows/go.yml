@@ -21,7 +21,7 @@ env:
   GOLANGCI_LINT_CACHE: /home/runner/go/cache/lint
   GOMODCACHE: /home/runner/go/mod
   GOPROXY: https://proxy.golang.org
-  GOTOOLCHAIN: auto
+  GOTOOLCHAIN: local
 
 jobs:
   short-test:
@@ -55,9 +55,7 @@ jobs:
         run: git checkout -b $BRANCH
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: short-test
+        uses: ./.github/actions/setup-go
 
       - name: Install Task
         run: go generate -x
@@ -115,9 +113,7 @@ jobs:
         run: git checkout -b $BRANCH
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: test
+        uses: ./.github/actions/setup-go
 
       - name: Install Task
         run: go generate -x
@@ -301,9 +297,7 @@ jobs:
           lfs: false # LFS is used only by website
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: env-data
+        uses: ./.github/actions/setup-go
 
       - name: Install Task
         run: go generate -x
@@ -368,9 +362,7 @@ jobs:
         run: git checkout -b $BRANCH
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: lint
+        uses: ./.github/actions/setup-go
 
       - name: Run linters
         uses: FerretDB/github-actions/linters@main

@@ -1,0 +1,13 @@
+name: Setup Go
+description: Set up the Go toolchain declared by the repository module.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: true
+        cache-dependency-path: "**/go.sum"
+
+    - run: go clean -testcache -fuzzcache
+      shell: bash

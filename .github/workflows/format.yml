@@ -26,7 +26,7 @@ env:
   GOLANGCI_LINT_CACHE: /home/runner/go/cache/lint
   GOMODCACHE: /home/runner/go/mod
   GOPROXY: https://proxy.golang.org
-  GOTOOLCHAIN: auto
+  GOTOOLCHAIN: local
 
 jobs:
   format:
@@ -48,9 +48,7 @@ jobs:
           lfs: false # LFS is used only by website
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: format
+        uses: ./.github/actions/setup-go
 
       - name: Install Task
         run: go generate -x

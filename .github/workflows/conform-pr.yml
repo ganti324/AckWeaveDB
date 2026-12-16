@@ -57,7 +57,7 @@ env:
   GOLANGCI_LINT_CACHE: /home/runner/go/cache/lint
   GOMODCACHE: /home/runner/go/mod
   GOPROXY: https://proxy.golang.org
-  GOTOOLCHAIN: auto
+  GOTOOLCHAIN: local
   CONFORM_TOKEN: ${{ secrets.CONFORM_TOKEN }} # repo-scoped GITHUB_TOKEN is not enough to query org-level projects
 
 jobs:
@@ -75,9 +75,7 @@ jobs:
       # See the warning at the top of the file.
 
       - name: Setup Go
-        uses: FerretDB/github-actions/setup-go@main
-        with:
-          cache-key: conform-pr
+        uses: ./.github/actions/setup-go
 
       - name: Conform PR
         uses: FerretDB/github-actions/conform-pr@main
