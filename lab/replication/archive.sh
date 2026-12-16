@@ -4,11 +4,11 @@ set -euo pipefail
 case "$1" in
   backup)
     tar -C "$2" -cf - . |
-      openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -out /archive/basebackup.der.tmp /tls-input/backup.crt
+      openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -out /archive/basebackup.der.tmp /tmp/parrotdb-tls/backup.crt
     mv /archive/basebackup.der.tmp /archive/basebackup.der
     ;;
   push)
-    openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -in "$2" -out "/archive/wal/$3.der.tmp" /tls-input/backup.crt
+    openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -in "$2" -out "/archive/wal/$3.der.tmp" /tmp/parrotdb-tls/backup.crt
     mv "/archive/wal/$3.der.tmp" "/archive/wal/$3.der"
     ;;
   restore)

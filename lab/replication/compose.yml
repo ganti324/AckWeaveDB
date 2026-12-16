@@ -40,6 +40,7 @@ services:
         install -d -m 700 -o postgres -g postgres /tmp/parrotdb-tls
         install -m 644 -o postgres -g postgres /tls-input/server.crt /tmp/parrotdb-tls/server.crt
         install -m 600 -o postgres -g postgres /tls-input/server.key /tmp/parrotdb-tls/server.key
+        install -m 644 -o postgres -g postgres /tls-input/backup.crt /tmp/parrotdb-tls/backup.crt
         printf '%s\n' 'printf "\nhost replication lab all scram-sha-256\n" >> "$$PGDATA/pg_hba.conf"' \
           > /docker-entrypoint-initdb.d/zz-parrotdb-replication.sh
         exec docker-entrypoint.sh "$$@"

@@ -18,7 +18,7 @@ cleanup() {
   result=$?
   if [ "$result" -ne 0 ]; then
     "${compose[@]}" --profile backup-restore ps --all >&2 || true
-    "${compose[@]}" --profile backup-restore logs --tail 30 >&2 || true
+    "${compose[@]}" --profile backup-restore logs --tail 100 >&2 || true
   fi
   "${compose[@]}" --profile backup-restore down --volumes || result=1
   rm -rf "$work_dir" || result=1

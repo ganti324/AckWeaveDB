@@ -397,6 +397,10 @@ func testPointInTimeRecovery(
 	}
 
 	backupArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "bash", "-ec", `
+		gosu postgres test -r /tmp/parrotdb-tls/backup.crt || {
+			echo "PostgreSQL cannot read the public backup recipient certificate" >&2
+			exit 1
+		}
 		scratch=$(mktemp -d)
 		trap 'rm -rf "$scratch"' EXIT
 		PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup -h 127.0.0.1 -U lab -D "$scratch" -X stream -c fast
@@ -414,17 +418,21 @@ func testPointInTimeRecovery(
 
 	collection := db.Collection("default_writes")
 	insert(t, ctx, collection, "after-base-backup")
-	_, err = primary.Exec(ctx, "SELECT pg_create_restore_point('parrotdb_before_delete')")
-	require.NoError(t, err)
+
+	var restoreSegment string
+	require.NoError(t, primary.QueryRow(ctx, `
+		SELECT pg_walfile_name(pg_create_restore_point('parrotdb_before_delete'))
+	`).Scan(&restoreSegment))
 
 	deleted, err := collection.DeleteOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "after-base-backup")))
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted.DeletedCount)
 	insert(t, ctx, collection, "after-restore-point")
 
-	var lastSegment string
-	require.NoError(t, primary.QueryRow(ctx, "SELECT pg_walfile_name(pg_switch_wal())").Scan(&lastSegment))
-	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1 || '.der', true)).size > 0 IS TRUE", lastSegment)
+	_, err = primary.Exec(ctx, "SELECT pg_switch_wal()")
+	require.NoError(t, err)
+	t.Logf("waiting for encrypted restore-point WAL segment %s", restoreSegment)
+	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1 || '.der', true)).size > 0 IS TRUE", restoreSegment)
 
 	recoveryStarted := time.Now()
 
