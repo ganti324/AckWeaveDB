@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"runtime"
 	runtimedebug "runtime/debug"
@@ -31,6 +33,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/common/expfmt"
 	_ "golang.org/x/crypto/x509roots/fallback" // register root TLS certificates for production Docker image
@@ -85,6 +88,8 @@ var cli struct {
 	} `embed:"" prefix:"proxy-" group:"Interfaces"`
 
 	DebugAddr string `default:"127.0.0.1:8088" help:"Listen address for HTTP handlers for metrics, pprof, etc." group:"Interfaces"`
+
+	RequireSecureTransport bool `default:"false" help:"Require authenticated MongoDB TLS and verified PostgreSQL TLS." group:"Interfaces"`
 
 	Mode     string `default:"${default_mode}" help:"${help_mode}"                           enum:"${enum_mode}"   group:"Miscellaneous"`
 	StateDir string `default:"."               help:"Process state directory."               group:"Miscellaneous"`
@@ -285,6 +290,69 @@ func checkFlags(logger *slog.Logger) {
 	}
 }
 
+// validateSecureTransport checks transport requirements before any listener starts.
+func validateSecureTransport() error {
+	if !cli.Auth {
+		return fmt.Errorf("authentication must be enabled")
+	}
+
+	if cli.Mode != string(middleware.NormalMode) || cli.Proxy.Addr != "" {
+		return fmt.Errorf("normal operation mode without a proxy is required")
+	}
+
+	if cli.Listen.TLS == "" || cli.Listen.TLS == "-" || cli.Listen.TLSCertFile == "" || cli.Listen.TLSKeyFile == "" {
+		return fmt.Errorf("--listen-tls, --listen-tls-cert-file, and --listen-tls-key-file are required")
+	}
+
+	for _, listener := range []struct{ flag, addr string }{
+		{"--listen-addr", cli.Listen.Addr},
+		{"--listen-unix", cli.Listen.Unix},
+		{"--listen-data-api-addr", cli.Listen.DataAPIAddr},
+		{"--listen-mcp-addr", cli.Listen.MCPAddr},
+	} {
+		if listener.addr != "" && listener.addr != "-" {
+			return fmt.Errorf("%s must be disabled", listener.flag)
+		}
+	}
+
+	if cli.DebugAddr != "" && cli.DebugAddr != "-" {
+		host, _, err := net.SplitHostPort(cli.DebugAddr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return fmt.Errorf("--debug-addr must use a loopback IP address or be disabled")
+		}
+	}
+
+	return validatePostgreSQLTLS(cli.PostgreSQLURL)
+}
+
+// validatePostgreSQLTLS rejects non-verifying and non-TLS PostgreSQL connection paths.
+func validatePostgreSQLTLS(dsn string) error {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Query().Get("sslmode") != "verify-full" {
+		return fmt.Errorf("the PostgreSQL URL must specify sslmode=verify-full")
+	}
+
+	config, err := pgxpool.ParseConfig(u.String())
+	if err != nil {
+		// Parser errors can include connection details. Do not log them here.
+		return fmt.Errorf("the PostgreSQL URL or its TLS settings are invalid")
+	}
+
+	verified := config.ConnConfig.TLSConfig
+	if verified == nil || verified.InsecureSkipVerify || verified.ServerName == "" {
+		return fmt.Errorf("the PostgreSQL connection must verify the server identity")
+	}
+
+	for _, fallback := range config.ConnConfig.Fallbacks {
+		verified = fallback.TLSConfig
+		if verified == nil || verified.InsecureSkipVerify || verified.ServerName == "" {
+			return fmt.Errorf("every PostgreSQL fallback must verify the server identity")
+		}
+	}
+
+	return nil
+}
+
 // dumpMetrics dumps all Prometheus metrics to stderr.
 func dumpMetrics() {
 	mfs := must.NotFail(prometheus.DefaultGatherer.Gather())
@@ -339,6 +407,12 @@ func run() {
 
 	if len(cli.PostgreSQLURLFile) > 0 {
 		cli.PostgreSQLURL = strings.TrimSpace(string(cli.PostgreSQLURLFile))
+	}
+
+	if cli.RequireSecureTransport {
+		if err := validateSecureTransport(); err != nil {
+			log.Fatalf("Secure transport required: %s", err)
+		}
 	}
 
 	stateProvider, err := state.NewProviderDir(cli.StateDir)

@@ -23,6 +23,24 @@ You may also need to set `tlsCAFile` parameter if the system-wide certificate au
 See documentation for your client or driver for more details.
 Example: `mongodb://ferretdb:27018/?tls=true&tlsCAFile=companyRootCA.pem`.
 
+## Require verified TLS
+
+For the standalone ParrotDB server, enable `--require-secure-transport` to reject unsafe transport settings at startup.
+Enabling `--listen-tls` alone does not disable the default plaintext TCP listener.
+
+```sh
+ferretdb --require-secure-transport --listen-addr=- --listen-tls=:27018 \
+  --listen-tls-cert-file=/etc/certs/server-cert.pem --listen-tls-key-file=/etc/certs/server-key.pem \
+  --postgresql-url-file=/run/secrets/postgresql-url
+```
+
+In the URL file, specify `sslmode=verify-full` and, for a private CA, `sslrootcert` pointing to its certificate.
+The PostgreSQL hostname must match its certificate, including when a fallback host is used.
+The guard requires authentication and normal operation mode.
+It rejects the plaintext TCP, Unix socket, Data API, MCP, and proxy listeners.
+The HTTP debug listener must be disabled or bound to a loopback IP.
+Set `--listen-tls-ca-file` as well if clients must present a certificate trusted by a separate client CA.
+
 ## Setting up TLS connections
 
 In the following examples, FerretDB uses TLS certificates to secure the connection.
@@ -66,7 +84,8 @@ services:
     ports:
       - 27018:27018
     environment:
-      - FERRETDB_POSTGRESQL_URL=postgres://username:password@localhost:5432/postgres
+      - FERRETDB_POSTGRESQL_URL=postgres://username:password@postgres:5432/postgres
+      - FERRETDB_LISTEN_ADDR=-
       - FERRETDB_LISTEN_TLS=:27018
       - FERRETDB_LISTEN_TLS_CERT_FILE=/etc/certs/server-cert.pem
       - FERRETDB_LISTEN_TLS_KEY_FILE=/etc/certs/server-key.pem

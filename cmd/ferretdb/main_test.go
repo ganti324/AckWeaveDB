@@ -71,3 +71,80 @@ func TestDeps(t *testing.T) {
 
 	assert.NotContains(t, res.Deps, "testing", `package "testing" should not be imported by non-testing code`)
 }
+
+func TestValidatePostgreSQLTLS(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		dsn  string
+		want string
+	}{
+		{
+			name: "VerifiedTCP",
+			dsn:  "postgres://db.test,replica.test/postgres?sslmode=verify-full",
+		},
+		{
+			name: "PlaintextFallback",
+			dsn:  "postgres://db.test/postgres?sslmode=prefer",
+			want: "sslmode=verify-full",
+		},
+		{
+			name: "EncryptionWithoutIdentity",
+			dsn:  "postgres://db.test/postgres?sslmode=require",
+			want: "sslmode=verify-full",
+		},
+		{
+			name: "UnixFallback",
+			dsn:  "postgres://db.test/postgres?sslmode=verify-full&host=db.test,%2Ftmp",
+			want: "every PostgreSQL fallback",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validatePostgreSQLTLS(tc.dsn)
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateSecureTransport(t *testing.T) {
+	original := cli
+
+	t.Cleanup(func() { cli = original })
+
+	cli.Auth = true
+	cli.Mode = "normal"
+	cli.Listen.Addr = "-"
+	cli.Listen.TLS = "127.0.0.1:27018"
+	cli.Listen.TLSCertFile = "server-cert.pem"
+	cli.Listen.TLSKeyFile = "server-key.pem"
+	cli.DebugAddr = "[::1]:8088"
+	cli.PostgreSQLURL = "postgres://db.test/postgres?sslmode=verify-full"
+
+	require.NoError(t, validateSecureTransport())
+
+	cli.Auth = false
+
+	require.ErrorContains(t, validateSecureTransport(), "authentication must be enabled")
+
+	cli.Auth = true
+	cli.Listen.Addr = "127.0.0.1:27017"
+
+	require.ErrorContains(t, validateSecureTransport(), "--listen-addr must be disabled")
+
+	cli.Listen.Addr = "-"
+	cli.Listen.DataAPIAddr = ":8080"
+
+	require.ErrorContains(t, validateSecureTransport(), "--listen-data-api-addr must be disabled")
+
+	cli.Listen.DataAPIAddr = "-"
+	cli.DebugAddr = ":8088"
+
+	require.ErrorContains(t, validateSecureTransport(), "--debug-addr must use a loopback IP")
+}
