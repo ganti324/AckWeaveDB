@@ -173,7 +173,7 @@ services:
       retries: 60
 
   haproxy:
-    image: haproxy:3.0.7-alpine
+    image: public.ecr.aws/docker/library/haproxy:3.0.7-alpine@sha256:7965ed622cc3be1311e9fc52c70a3f509b6bdcd9601f2b83e4eac05c3f8d829b
     ports:
       - "127.0.0.1::5432"
     volumes:

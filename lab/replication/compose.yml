@@ -2,13 +2,13 @@
 x-postgres: &postgres
   image: ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7
   ports:
-    - '127.0.0.1::5432'
+    - "127.0.0.1::5432"
   environment: &pg-env
     POSTGRES_USER: lab
     POSTGRES_DB: postgres
-    POSTGRES_PASSWORD: '${PARROTDB_LAB_PASSWORD:?run lab/replication/run.sh}'
+    POSTGRES_PASSWORD: "${PARROTDB_LAB_PASSWORD:?run lab/replication/run.sh}"
   healthcheck:
-    test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U lab -d postgres']
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lab -d postgres"]
     interval: 1s
     timeout: 3s
     retries: 60
@@ -18,7 +18,7 @@ x-standby: &standby
   depends_on:
     primary:
       condition: service_healthy
-  entrypoint: ['/bin/bash', '-ec']
+  entrypoint: ["/bin/bash", "-ec"]
   command:
     - |
       install -d -m 700 -o postgres -g postgres "$$PGDATA"
@@ -44,13 +44,13 @@ services:
     command:
       - postgres
       - -c
-      - 'synchronous_standby_names=ANY 1 (replica_a, replica_b)'
+      - "synchronous_standby_names=ANY 1 (replica_a, replica_b)"
       - -c
-      - 'synchronous_commit=local'
+      - "synchronous_commit=local"
       - -c
-      - 'wal_keep_size=64MB'
+      - "wal_keep_size=64MB"
       - -c
-      - 'archive_mode=on'
+      - "archive_mode=on"
       - -c
       - 'archive_command=cp "%p" "/archive/wal/%f.tmp" && mv "/archive/wal/%f.tmp" "/archive/wal/%f"'
     volumes:
@@ -76,19 +76,19 @@ services:
 
   restored:
     <<: *postgres
-    profiles: ['backup-restore']
+    profiles: ["backup-restore"]
     command:
       - postgres
       - -c
-      - 'synchronous_standby_names='
+      - "synchronous_standby_names="
       - -c
-      - 'synchronous_commit=local'
+      - "synchronous_commit=local"
       - -c
       - 'restore_command=cp "/archive/wal/%f" "%p"'
       - -c
-      - 'recovery_target_name=parrotdb_before_delete'
+      - "recovery_target_name=parrotdb_before_delete"
       - -c
-      - 'recovery_target_action=promote'
+      - "recovery_target_action=promote"
     volumes:
       - physical-backup:/var/lib/postgresql/data
       - wal-archive:/archive:ro

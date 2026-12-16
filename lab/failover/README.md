@@ -9,6 +9,7 @@ bash lab/failover/run.sh
 The script builds a disposable PostgreSQL 17 + DocumentDB image with Patroni 4.0.6, then starts
 three etcd nodes and HAProxy. It uses random loopback ports and throwaway credentials, and removes
 the containers and volumes on exit.
+HAProxy is pulled by digest from the Docker Official Images mirror on Amazon ECR Public.
 
 The integration test writes a document using `writeConcern: { w: "majority" }`, waits until Patroni
 reports a streaming synchronous standby, then force-stops the elected primary. It verifies that a
