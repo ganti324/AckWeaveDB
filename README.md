@@ -5,7 +5,7 @@ production-ready.
 Collections can opt into primary-local or PostgreSQL synchronous-replica acknowledgments:
 
 ```javascript
-db.runCommand({ create: "orders", durability: "quorum" });
+db.runCommand({ create: 'orders', durability: 'quorum' })
 ```
 
 `durability` is a ParrotDB extension, not a MongoDB option. `local` acknowledges after the primary
@@ -21,11 +21,13 @@ MongoDB replica-set voting implementation. A non-empty `synchronous_standby_name
 quorum/majority writes, otherwise the write fails rather than silently degrading.
 
 Other `writeConcern` options, including `w: 0`, `j`, and `wtimeoutMS`, are rejected as unsupported.
-Collection policies are set at creation and are not yet alterable. Neither policy is applied to
-aggregation `$out`/`$merge`; automatic primary failover is not built into ParrotDB itself, and
-sharding and a new consensus protocol are not implemented. The [replication lab](lab/replication/README.md)
-covers write durability and benchmarks; the separate [failover lab](lab/failover/README.md)
-demonstrates an experimental externally managed Patroni/etcd/HAProxy setup.
+Collection policies are set at creation and are not yet alterable.
+Neither policy is applied to aggregation `$out`/`$merge`.
+Automatic primary failover is not built into ParrotDB itself.
+Sharding and a new consensus protocol are not implemented.
+The [replication lab](lab/replication/README.md) covers write durability, benchmarks, and a local
+physical backup/restore exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
+experimental externally managed Patroni/etcd/HAProxy setup.
 
 ## Upstream: FerretDB
 

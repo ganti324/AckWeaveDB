@@ -11,9 +11,9 @@ It uses random loopback ports and throwaway credentials, and removes its contain
 The Go test starts one embedded ParrotDB server and uses a MongoDB driver to create collections with
 different durability policies:
 
-| Collection policy | PostgreSQL setting | Acknowledgment rule |
-|---|---|---|
-| `durability: "local"` | `synchronous_commit=local` | The primary flushes its WAL; it does not wait for a standby. |
+| Collection policy      | PostgreSQL setting                | Acknowledgment rule                                                                           |
+| ---------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `durability: "local"`  | `synchronous_commit=local`        | The primary flushes its WAL; it does not wait for a standby.                                  |
 | `durability: "quorum"` | `synchronous_commit=remote_apply` | The primary waits for PostgreSQL's configured synchronous standby policy to apply the commit. |
 
 For example, `db.RunCommand(ctx, bson.D{{"create", "orders"}, {"durability", "quorum"}})` creates a
@@ -40,6 +40,19 @@ The script also runs `BenchmarkWritePolicies`, a concurrent insert benchmark tha
 throughput, latency, and allocations for local and quorum policies while both standbys are healthy.
 Results are machine- and configuration-specific; this is a reproducible lab benchmark, not a
 production performance claim.
+
+The replication test also exercises a physical backup and restore.
+It runs `pg_basebackup` into a separate Docker volume, validates the backup with `pg_verifybackup`,
+stops the original primary and standbys, starts PostgreSQL from the backup, and verifies both a stored
+document and its collection durability metadata through ParrotDB.
+It then restarts the original lab cluster so the benchmark can run.
+This validates a local recovery path only: the backup volume is on the same Docker host and is deleted
+when the lab exits.
+Production deployments need independent, off-host backup storage, retention and access controls, and
+regularly rehearsed restores.
+See the PostgreSQL documentation for
+[`pg_basebackup`](https://www.postgresql.org/docs/17/app-pgbasebackup.html) and
+[`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html).
 
 The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
 does not guarantee that the write survived on a standby if the primary is lost. A quorum write can

@@ -15,6 +15,7 @@
 package replication_test
 
 import (
+	"bytes"
 	"context"
 	"net/url"
 	"os"
@@ -201,6 +202,65 @@ func TestWriteAcknowledgments(t *testing.T) {
 	`).Scan(&policyCount)
 	require.NoError(t, err)
 	require.Zero(t, policyCount)
+
+	testPhysicalBackupRestore(t, ctx, primary, primaryURL, project, root)
+}
+
+func testPhysicalBackupRestore(
+	t *testing.T,
+	ctx context.Context,
+	primary *pgx.Conn,
+	primaryURL, project, root string,
+) {
+	t.Helper()
+
+	composeArgs := []string{
+		"compose", "--project-name", project,
+		"--file", filepath.Join(root, "lab", "replication", "compose.yml"),
+	}
+
+	backupArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "bash", "-ec",
+		`PGPASSWORD="$POSTGRES_PASSWORD" exec pg_basebackup -h 127.0.0.1 -U lab -D /backup/basebackup -X stream -c fast`,
+	)
+	output, err := exec.CommandContext(ctx, "docker", backupArgs...).CombinedOutput()
+	require.NoError(t, err, "pg_basebackup failed: %s", output)
+
+	verifyArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "pg_verifybackup", "/backup/basebackup")
+	output, err = exec.CommandContext(ctx, "docker", verifyArgs...).CombinedOutput()
+	require.NoError(t, err, "pg_verifybackup failed: %s", output)
+
+	require.NoError(t, primary.Close(ctx))
+	compose(t, ctx, project, root, "stop", "primary", "replica-a", "replica-b")
+	compose(t, ctx, project, root, "up", "--wait", "restored")
+
+	portArgs := append(slices.Clone(composeArgs), "port", "restored", "5432")
+	addr, err := exec.CommandContext(ctx, "docker", portArgs...).Output()
+	require.NoError(t, err)
+	restoredURL, err := url.Parse(primaryURL)
+	require.NoError(t, err)
+	restoredURL.Host = string(bytes.TrimSpace(addr))
+
+	restoredPG := connect(t, ctx, restoredURL.String())
+	var durability string
+	require.NoError(t, restoredPG.QueryRow(ctx, `
+		SELECT durability FROM public.parrotdb_collection_durability
+		WHERE database_name = 'parrotdb_lab' AND collection_name = 'local_writes'
+	`).Scan(&durability))
+	require.Equal(t, "local", durability)
+
+	restoredClient := mongoClient(t, restoredURL.String())
+	var restoredDoc struct {
+		Phase string `bson:"phase"`
+	}
+	require.NoError(t, restoredClient.Database("parrotdb_lab").Collection("default_writes").
+		FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "before-policy-table"))).
+		Decode(&restoredDoc))
+	require.Equal(t, "before-policy-table", restoredDoc.Phase)
+
+	require.NoError(t, restoredPG.Close(ctx))
+	compose(t, ctx, project, root, "stop", "restored")
+	compose(t, ctx, project, root, "rm", "--force", "restored")
+	compose(t, ctx, project, root, "up", "--wait", "primary", "replica-a", "replica-b")
 }
 
 func BenchmarkWritePolicies(b *testing.B) {

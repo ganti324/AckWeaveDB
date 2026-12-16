@@ -50,6 +50,7 @@ services:
       - "wal_keep_size=64MB"
     volumes:
       - primary:/var/lib/postgresql/data
+      - physical-backup:/backup
 
   replica-a:
     <<: *standby
@@ -67,7 +68,23 @@ services:
     volumes:
       - replica-b:/var/lib/postgresql/data
 
+  restored:
+    <<: *postgres
+    profiles: ["backup-restore"]
+    command:
+      - postgres
+      - -c
+      - "synchronous_standby_names="
+      - -c
+      - "synchronous_commit=local"
+    volumes:
+      - physical-backup:/var/lib/postgresql/data
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data/basebackup
+
 volumes:
   primary:
   replica-a:
   replica-b:
+  physical-backup:
