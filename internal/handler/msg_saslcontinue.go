@@ -26,7 +26,6 @@ import (
 	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api_internal"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
-	"github.com/FerretDB/FerretDB/v2/internal/util/logging"
 )
 
 // msgSASLContinue implements `saslContinue` command.
@@ -88,7 +87,7 @@ func (h *Handler) saslContinue(ctx context.Context, doc *wirebson.Document) (*wi
 	authMsg, clientProof, err := conv.ClientFinal(string(payload.B))
 	h.L.DebugContext(
 		ctx, "saslContinue: client final",
-		slog.String("username", username), logging.Error(err),
+		slog.String("username", username), slog.Bool("parsed", err == nil),
 	)
 	if err != nil {
 		conninfo.Get(ctx).SetConv(nil)
@@ -114,7 +113,7 @@ func (h *Handler) saslContinue(ctx context.Context, doc *wirebson.Document) (*wi
 	payloadS, err := conv.ServerFinal(res)
 	h.L.DebugContext(
 		ctx, "saslContinue: server final",
-		slog.String("username", username), logging.Error(err),
+		slog.String("username", username), slog.Bool("verified", err == nil),
 	)
 	if err != nil {
 		conninfo.Get(ctx).SetConv(nil)

@@ -27,7 +27,6 @@ import (
 	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api_internal"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
-	"github.com/FerretDB/FerretDB/v2/internal/util/logging"
 	"github.com/FerretDB/FerretDB/v2/internal/util/must"
 	"github.com/FerretDB/FerretDB/v2/internal/util/scram"
 )
@@ -93,10 +92,7 @@ func (h *Handler) saslStart(ctx context.Context, doc *wirebson.Document) (*wireb
 
 	skipEmptyExchange, err := getOptionalParam(options, "skipEmptyExchange", false)
 	if err != nil {
-		h.L.DebugContext(
-			ctx, "saslStart: skipEmptyExchange",
-			slog.String("options", optionsDoc.LogMessage()), logging.Error(err),
-		)
+		h.L.DebugContext(ctx, "saslStart: invalid skipEmptyExchange option")
 
 		return nil, mongoerrors.NewWithArgument(
 			mongoerrors.ErrAuthenticationFailed,
@@ -117,7 +113,7 @@ func (h *Handler) saslStart(ctx context.Context, doc *wirebson.Document) (*wireb
 	username, err := conv.ClientFirst(string(payload.B))
 	h.L.DebugContext(
 		ctx, "saslStart: client first",
-		slog.String("username", username), logging.Error(err),
+		slog.String("username", username), slog.Bool("parsed", err == nil),
 	)
 	if err != nil {
 		return nil, mongoerrors.NewWithArgument(
@@ -140,7 +136,7 @@ func (h *Handler) saslStart(ctx context.Context, doc *wirebson.Document) (*wireb
 	payloadS, err := conv.ServerFirst(res)
 	h.L.DebugContext(
 		ctx, "saslStart: server first",
-		slog.String("username", username), logging.Error(err),
+		slog.String("username", username), slog.Bool("parsed", err == nil),
 	)
 	if err != nil {
 		return nil, mongoerrors.NewWithArgument(
