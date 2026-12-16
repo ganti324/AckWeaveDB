@@ -23,7 +23,6 @@ import (
 	"log"
 	"log/slog"
 	"net"
-	"net/url"
 	"os"
 	"runtime"
 	runtimedebug "runtime/debug"
@@ -33,7 +32,6 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/common/expfmt"
 	_ "golang.org/x/crypto/x509roots/fallback" // register root TLS certificates for production Docker image
@@ -48,6 +46,7 @@ import (
 	"github.com/FerretDB/FerretDB/v2/internal/util/logging"
 	"github.com/FerretDB/FerretDB/v2/internal/util/must"
 	"github.com/FerretDB/FerretDB/v2/internal/util/observability"
+	"github.com/FerretDB/FerretDB/v2/internal/util/securetransport"
 	"github.com/FerretDB/FerretDB/v2/internal/util/setup"
 	"github.com/FerretDB/FerretDB/v2/internal/util/state"
 	"github.com/FerretDB/FerretDB/v2/internal/util/telemetry"
@@ -327,30 +326,7 @@ func validateSecureTransport() error {
 
 // validatePostgreSQLTLS rejects non-verifying and non-TLS PostgreSQL connection paths.
 func validatePostgreSQLTLS(dsn string) error {
-	u, err := url.Parse(dsn)
-	if err != nil || u.Query().Get("sslmode") != "verify-full" {
-		return fmt.Errorf("the PostgreSQL URL must specify sslmode=verify-full")
-	}
-
-	config, err := pgxpool.ParseConfig(u.String())
-	if err != nil {
-		// Parser errors can include connection details. Do not log them here.
-		return fmt.Errorf("the PostgreSQL URL or its TLS settings are invalid")
-	}
-
-	verified := config.ConnConfig.TLSConfig
-	if verified == nil || verified.InsecureSkipVerify || verified.ServerName == "" {
-		return fmt.Errorf("the PostgreSQL connection must verify the server identity")
-	}
-
-	for _, fallback := range config.ConnConfig.Fallbacks {
-		verified = fallback.TLSConfig
-		if verified == nil || verified.InsecureSkipVerify || verified.ServerName == "" {
-			return fmt.Errorf("every PostgreSQL fallback must verify the server identity")
-		}
-	}
-
-	return nil
+	return securetransport.ValidatePostgreSQLTLS(dsn)
 }
 
 // dumpMetrics dumps all Prometheus metrics to stderr.

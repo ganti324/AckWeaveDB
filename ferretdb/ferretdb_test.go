@@ -46,6 +46,61 @@ func TestDeps(t *testing.T) {
 	assert.NotContains(t, res.Deps, "testing", `package "testing" should not be imported by non-testing code`)
 }
 
+func TestRequireSecureTransportValidation(t *testing.T) {
+	tests := []struct {
+		name   string
+		config ferretdb.Config
+		want   string
+	}{
+		{
+			name: "AuthenticationDisabled",
+			config: ferretdb.Config{
+				RequireSecureTransport: true,
+			},
+			want: "authentication must be enabled",
+		},
+		{
+			name: "TLSListenerMissing",
+			config: ferretdb.Config{
+				Auth:                   true,
+				RequireSecureTransport: true,
+			},
+			want: "TLS address, certificate, and key are required",
+		},
+		{
+			name: "PlaintextListenerEnabled",
+			config: ferretdb.Config{
+				Auth:                   true,
+				ListenAddr:             "127.0.0.1:27017",
+				TLSAddr:                "127.0.0.1:27018",
+				TLSCertFile:            "server-cert.pem",
+				TLSKeyFile:             "server-key.pem",
+				RequireSecureTransport: true,
+			},
+			want: "plaintext MongoDB listener must be disabled",
+		},
+		{
+			name: "PostgreSQLTLSUnverified",
+			config: ferretdb.Config{
+				Auth:                   true,
+				TLSAddr:                "127.0.0.1:27018",
+				TLSCertFile:            "server-cert.pem",
+				TLSKeyFile:             "server-key.pem",
+				PostgreSQLURL:          "postgres://db.test/postgres?sslmode=prefer",
+				RequireSecureTransport: true,
+			},
+			want: "sslmode=verify-full",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ferretdb.New(&tc.config)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func Example() {
 	f, err := ferretdb.New(&ferretdb.Config{
 		PostgreSQLURL: "postgres://username:password@127.0.0.1:5432/postgres",

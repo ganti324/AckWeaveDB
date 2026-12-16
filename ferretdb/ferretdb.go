@@ -37,6 +37,7 @@ import (
 	"github.com/FerretDB/FerretDB/v2/build/version"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/util/logging"
+	"github.com/FerretDB/FerretDB/v2/internal/util/securetransport"
 	"github.com/FerretDB/FerretDB/v2/internal/util/setup"
 	"github.com/FerretDB/FerretDB/v2/internal/util/state"
 	"github.com/FerretDB/FerretDB/v2/internal/util/telemetry"
@@ -53,6 +54,23 @@ type Config struct {
 	// Listen TCP address for MongoDB protocol.
 	// If empty, TCP listener is disabled.
 	ListenAddr string
+
+	// Enable MongoDB client authentication. Defaults to false.
+	Auth bool
+
+	// Listen for TLS-protected MongoDB connections.
+	// If empty, the TLS listener is disabled.
+	TLSAddr string
+
+	// TLS certificate and private key for the MongoDB listener.
+	TLSCertFile string
+	TLSKeyFile  string
+
+	// Optional client certificate authority for the MongoDB TLS listener.
+	TLSCAFile string
+
+	// Require authenticated MongoDB TLS and verified PostgreSQL TLS.
+	RequireSecureTransport bool
 
 	// State directory. Required.
 	StateDir string
@@ -77,6 +95,24 @@ type FerretDB struct {
 
 // New creates a new instance of embedded FerretDB implementation.
 func New(config *Config) (*FerretDB, error) {
+	if config.RequireSecureTransport {
+		if !config.Auth {
+			return nil, fmt.Errorf("authentication must be enabled")
+		}
+
+		if config.ListenAddr != "" {
+			return nil, fmt.Errorf("the plaintext MongoDB listener must be disabled")
+		}
+
+		if config.TLSAddr == "" || config.TLSCertFile == "" || config.TLSKeyFile == "" {
+			return nil, fmt.Errorf("TLS address, certificate, and key are required")
+		}
+
+		if err := securetransport.ValidatePostgreSQLTLS(config.PostgreSQLURL); err != nil {
+			return nil, err
+		}
+	}
+
 	version.Get().Package = "embedded"
 
 	stateProvider, err := state.NewProviderDir(config.StateDir)
@@ -129,7 +165,7 @@ func New(config *Config) (*FerretDB, error) {
 		Metrics:       mm,
 
 		PostgreSQLURL:          config.PostgreSQLURL,
-		Auth:                   false,
+		Auth:                   config.Auth,
 		ReplSetName:            "",
 		SessionCleanupInterval: 0,
 
@@ -140,10 +176,10 @@ func New(config *Config) (*FerretDB, error) {
 
 		TCPAddr:        config.ListenAddr,
 		UnixAddr:       "",
-		TLSAddr:        "",
-		TLSCertFile:    "",
-		TLSKeyFile:     "",
-		TLSCAFile:      "",
+		TLSAddr:        config.TLSAddr,
+		TLSCertFile:    config.TLSCertFile,
+		TLSKeyFile:     config.TLSKeyFile,
+		TLSCAFile:      config.TLSCAFile,
 		Mode:           middleware.NormalMode,
 		TestRecordsDir: "",
 
@@ -189,10 +225,19 @@ func (f *FerretDB) Run(ctx context.Context) {
 
 // MongoDBURI returns MongoDB URI for this FerretDB instance.
 func (f *FerretDB) MongoDBURI() string {
+	addr := f.res.WireListener.TCPAddr()
+	var query string
+
+	if tlsAddr := f.res.WireListener.TLSAddr(); tlsAddr != nil {
+		addr = tlsAddr
+		query = "tls=true"
+	}
+
 	u := &url.URL{
-		Scheme: "mongodb",
-		Host:   f.res.WireListener.TCPAddr().String(),
-		Path:   "/",
+		Scheme:   "mongodb",
+		Host:     addr.String(),
+		Path:     "/",
+		RawQuery: query,
 	}
 
 	return u.String()
