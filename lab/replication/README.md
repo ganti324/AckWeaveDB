@@ -9,6 +9,7 @@ bash lab/replication/run.sh
 The script generates a disposable TLS CA and PostgreSQL server certificate, then starts a PostgreSQL 17 +
 DocumentDB primary and two physical streaming standbys.
 ParrotDB connections to PostgreSQL require `sslmode=verify-full` against that CA.
+The test also starts the embedded API with its secure-transport guard and connects to its TLS MongoDB listener.
 The lab uses random loopback ports and throwaway credentials, and removes its containers and volumes on exit.
 The Go test starts one embedded ParrotDB server and uses a MongoDB driver to create collections with
 different durability policies:

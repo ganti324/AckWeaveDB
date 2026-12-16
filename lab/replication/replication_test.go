@@ -18,6 +18,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"log/slog"
 	"net/url"
 	"os"
@@ -56,6 +58,7 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.NotEmpty(t, root)
 	primary := connect(t, ctx, primaryURL)
 	requireTLS(t, ctx, primary)
+	testEmbeddedSecureTransport(t, ctx, primaryURL)
 	waitFor(t, ctx, primary, `
 		SELECT count(*) = 2 FROM pg_stat_replication
 		WHERE application_name IN ('replica_a', 'replica_b') AND state = 'streaming' AND sync_state = 'quorum'
@@ -213,6 +216,61 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.Zero(t, policyCount)
 
 	testPointInTimeRecovery(t, ctx, primary, db, primaryURL, project, root)
+}
+
+func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primaryURL string) {
+	t.Helper()
+
+	certDir := os.Getenv("PARROTDB_LAB_CERT_DIR")
+	require.NotEmpty(t, certDir)
+	caCert, err := os.ReadFile(filepath.Join(certDir, "ca.crt"))
+	require.NoError(t, err)
+	roots := x509.NewCertPool()
+	require.True(t, roots.AppendCertsFromPEM(caCert))
+
+	pgURL, err := url.Parse(primaryURL)
+	require.NoError(t, err)
+	query := pgURL.Query()
+	query.Set("synchronous_commit", "local")
+	query.Set("pool_min_conns", "0")
+	query.Set("pool_max_conns", "1")
+	pgURL.RawQuery = query.Encode()
+
+	telemetry := false
+	server, err := ferretdb.New(&ferretdb.Config{
+		PostgreSQLURL:          pgURL.String(),
+		Auth:                   true,
+		TLSAddr:                "127.0.0.1:0",
+		TLSCertFile:            filepath.Join(certDir, "server.crt"),
+		TLSKeyFile:             filepath.Join(certDir, "server.key"),
+		RequireSecureTransport: true,
+		StateDir:               t.TempDir(),
+		Telemetry:              &telemetry,
+	})
+	require.NoError(t, err)
+
+	runCtx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		server.Run(runCtx)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+
+	uri := server.MongoDBURI()
+	require.Contains(t, uri, "tls=true")
+	client := connectMongo(t,
+		options.Client().
+			ApplyURI(uri).
+			SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}).
+			SetRetryWrites(false),
+	)
+	hello := rawBSON(t, wirebson.MustDocument("hello", int32(1)))
+	require.NoError(t, client.Database("admin").RunCommand(ctx, hello).Err())
 }
 
 func testUserManagement(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {
