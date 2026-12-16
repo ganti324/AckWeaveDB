@@ -17,6 +17,8 @@ package replication_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -33,6 +35,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/FerretDB/FerretDB/v2/ferretdb"
+	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
+	"github.com/FerretDB/FerretDB/v2/internal/util/setup"
+	"github.com/FerretDB/FerretDB/v2/internal/util/state"
+	"github.com/FerretDB/FerretDB/v2/internal/util/testutil"
 )
 
 func TestWriteAcknowledgments(t *testing.T) {
@@ -56,6 +62,8 @@ func TestWriteAcknowledgments(t *testing.T) {
 
 	client := mongoClient(t, primaryURL)
 	db := client.Database("parrotdb_lab")
+
+	testUserManagement(t, ctx, primary, primaryURL)
 
 	err := db.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
 		"create", "invalid_policy",
@@ -204,6 +212,99 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.Zero(t, policyCount)
 
 	testPointInTimeRecovery(t, ctx, primary, db, primaryURL, project, root)
+}
+
+func testUserManagement(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {
+	t.Helper()
+
+	const username = "lab_application"
+
+	provider, err := state.NewProvider("")
+	require.NoError(t, err)
+	server := setup.Setup(ctx, &setup.SetupOpts{
+		Logger:        testutil.LevelLogger(t, slog.LevelWarn),
+		StateProvider: provider,
+		Metrics:       middleware.NewMetrics(),
+		PostgreSQLURL: primaryURL,
+		Auth:          true,
+		TCPAddr:       "127.0.0.1:0",
+		Mode:          middleware.NormalMode,
+	})
+	require.NotNil(t, server)
+	runCtx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		server.Run(runCtx)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+
+	backend, err := url.Parse(primaryURL)
+	require.NoError(t, err)
+	address := "mongodb://" + server.WireListener.TCPAddr().String()
+	adminURI := url.URL{Scheme: "mongodb", Host: server.WireListener.TCPAddr().String(), User: backend.User}
+	admin := connectMongo(t, options.Client().ApplyURI(adminURI.String()))
+	password := rand.Text()
+	adminDB := admin.Database("admin")
+	require.NoError(t, adminDB.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
+		"createUser", username,
+		"pwd", password,
+		"roles", wirebson.MustArray(wirebson.MustDocument("role", "readAnyDatabase", "db", "admin")),
+	))).Err())
+
+	require.NoError(t, adminDB.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
+		"createUser", "lab_empty_roles", "pwd", password, "roles", wirebson.MustArray(),
+	))).Err())
+	require.NoError(t, adminDB.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
+		"createUser", "lab_omitted_roles", "pwd", password,
+	))).Err())
+
+	for _, name := range []string{username, "lab_empty_roles", "lab_omitted_roles"} {
+		var superuser bool
+
+		require.NoError(t, primary.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname::text = $1", name).Scan(&superuser))
+		require.False(t, superuser, "%s must not receive PostgreSQL SUPERUSER", name)
+	}
+
+	var invalidRoles mongo.CommandError
+
+	err = adminDB.RunCommand(ctx, rawBSON(t, wirebson.MustDocument(
+		"createUser", "lab_invalid_roles", "pwd", password, "roles", "not-an-array",
+	))).Err()
+	require.ErrorAs(t, err, &invalidRoles)
+	require.Equal(t, "TypeMismatch", invalidRoles.Name)
+
+	const phase = "authenticated-application-read"
+
+	insert(t, ctx, admin.Database("parrotdb_auth_lab").Collection("data"), phase)
+	app := connectMongo(t, options.Client().ApplyURI(address).SetAuth(options.Credential{
+		AuthMechanism: "SCRAM-SHA-256",
+		AuthSource:    "admin",
+		Username:      username,
+		Password:      password,
+	}))
+	require.NoError(t, app.Database("parrotdb_auth_lab").Collection("data").
+		FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", phase))).Err())
+
+	for _, cmd := range []*wirebson.Document{
+		wirebson.MustDocument("createUser", "unexpected_user", "pwd", password, "roles", wirebson.MustArray()),
+		wirebson.MustDocument("updateUser", username, "pwd", password),
+		wirebson.MustDocument("dropUser", username),
+		wirebson.MustDocument("dropAllUsersFromDatabase", int32(1)),
+		wirebson.MustDocument("usersInfo", username, "showCredentials", true),
+	} {
+		var commandErr mongo.CommandError
+
+		cmdErr := app.Database("admin").RunCommand(ctx, rawBSON(t, cmd)).Err()
+		require.ErrorAs(t, cmdErr, &commandErr, "%s", cmd.Command())
+		require.Equal(t, "Unauthorized", commandErr.Name, "%s", cmd.Command())
+	}
+
+	t.Log("user management is allowed for the administrator and denied for the authenticated application user")
 }
 
 func testPointInTimeRecovery(
@@ -383,7 +484,12 @@ func mongoClient(t testing.TB, primaryURL string) *mongo.Client {
 		<-done
 	})
 
-	client, err := mongo.Connect(options.Client().ApplyURI(f.MongoDBURI()).SetRetryWrites(false))
+	return connectMongo(t, options.Client().ApplyURI(f.MongoDBURI()).SetRetryWrites(false))
+}
+
+func connectMongo(t testing.TB, opts *options.ClientOptions) *mongo.Client {
+	t.Helper()
+	client, err := mongo.Connect(opts)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)

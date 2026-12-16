@@ -24,6 +24,7 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/FerretDB/wire"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/FerretDB/FerretDB/v2/internal/clientconn/conninfo"
@@ -191,7 +192,7 @@ func (h *Handler) Handle(ctx context.Context, req *middleware.Request) (*middlew
 			)), nil
 		}
 
-		if h.Auth && !cmd.anonymous {
+		if h.Auth && (!cmd.anonymous || cmd.userAdmin) {
 			conv := conninfo.Get(ctx).Conv()
 			succeed := conv.Succeed()
 			username := conv.Username()
@@ -210,6 +211,36 @@ func (h *Handler) Handle(ctx context.Context, req *middleware.Request) (*middlew
 			}
 
 			h.L.DebugContext(ctx, "Authentication passed", slog.String("username", username))
+
+			if cmd.userAdmin {
+				var allowed bool
+
+				err := h.p.WithConn(func(conn *pgx.Conn) error {
+					return conn.QueryRow(
+						ctx, `
+						SELECT EXISTS (
+							SELECT FROM pg_catalog.pg_roles
+							WHERE rolname::text = $1 AND rolsuper
+						)
+						`, username,
+					).Scan(&allowed)
+				})
+				if err != nil {
+					return middleware.ResponseErr(req, mongoerrors.Make(ctx, err, msgCmd, h.L)), nil
+				}
+
+				if !allowed {
+					h.L.WarnContext(
+						ctx, "User management denied",
+						slog.String("username", username), slog.String("command", msgCmd),
+					)
+
+					return middleware.ResponseErr(req, mongoerrors.New(
+						mongoerrors.ErrUnauthorized,
+						fmt.Sprintf("Command %s requires a PostgreSQL superuser", msgCmd),
+					)), nil
+				}
+			}
 		}
 
 		resp, err := cmd.handler(ctx, req)

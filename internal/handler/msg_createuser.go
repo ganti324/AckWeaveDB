@@ -16,6 +16,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/AlekSi/lazyerrors"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/FerretDB/FerretDB/v2/internal/documentdb"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
+	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
 	"github.com/FerretDB/FerretDB/v2/internal/util/must"
 )
 
@@ -42,11 +44,27 @@ func (h *Handler) msgCreateUser(connCtx context.Context, req *middleware.Request
 	doc.Remove("mechanisms")
 
 	// TODO https://github.com/FerretDB/FerretDB-DocumentDB/issues/911
-	roles, _ := doc.Get("roles").(*wirebson.Array)
+	var roles *wirebson.Array
+
+	if value := doc.Get("roles"); value != nil {
+		array, ok := value.(wirebson.AnyArray)
+		if !ok {
+			return nil, mongoerrors.NewWithArgument(
+				mongoerrors.ErrTypeMismatch,
+				fmt.Sprintf("BSON field 'createUser.roles' is the wrong type '%T', expected type 'array'", value),
+				"createUser",
+			)
+		}
+
+		var err error
+		if roles, err = array.Decode(); err != nil {
+			return nil, lazyerrors.Error(err)
+		}
+	}
+
 	if roles == nil || roles.Len() == 0 {
 		roles = wirebson.MustArray(
-			wirebson.MustDocument("role", "clusterAdmin", "db", "admin"),
-			wirebson.MustDocument("role", "readWriteAnyDatabase", "db", "admin"),
+			wirebson.MustDocument("role", "readAnyDatabase", "db", "admin"),
 		)
 
 		h.L.WarnContext(
@@ -54,7 +72,8 @@ func (h *Handler) msgCreateUser(connCtx context.Context, req *middleware.Request
 			slog.Any("user", doc.Get(doc.Command())), slog.String("roles", roles.LogMessage()),
 		)
 
-		must.NoError(doc.Replace("roles", roles))
+		doc.Remove("roles")
+		must.NoError(doc.Add("roles", roles))
 	}
 
 	var res wirebson.RawDocument

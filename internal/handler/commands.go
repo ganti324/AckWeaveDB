@@ -33,6 +33,9 @@ type command struct {
 	// anonymous indicates that the command does not require authentication.
 	anonymous bool
 
+	// userAdmin restricts user management to PostgreSQL superusers when authentication is enabled.
+	userAdmin bool
+
 	// handler processes this command.
 	//
 	// The passed context is canceled when the client disconnects.
@@ -106,8 +109,9 @@ func (h *Handler) initCommands() {
 			Help:    "Creates indexes on a collection.",
 		},
 		"createUser": {
-			handler: h.msgCreateUser,
-			Help:    "Creates a new user.",
+			userAdmin: true,
+			handler:   h.msgCreateUser,
+			Help:      "Creates a new user.",
 		},
 		"currentOp": {
 			handler: h.msgCurrentOp,
@@ -138,8 +142,9 @@ func (h *Handler) initCommands() {
 			Help:    "Drops the collection.",
 		},
 		"dropAllUsersFromDatabase": {
-			handler: h.msgDropAllUsersFromDatabase,
-			Help:    "Drops all user from database.",
+			userAdmin: true,
+			handler:   h.msgDropAllUsersFromDatabase,
+			Help:      "Drops all user from database.",
 		},
 		"dropDatabase": {
 			handler: h.msgDropDatabase,
@@ -150,8 +155,9 @@ func (h *Handler) initCommands() {
 			Help:    "Drops indexes on a collection.",
 		},
 		"dropUser": {
-			handler: h.msgDropUser,
-			Help:    "Drops user.",
+			userAdmin: true,
+			handler:   h.msgDropUser,
+			Help:      "Drops user.",
 		},
 		"endSessions": {
 			handler: h.msgEndSessions,
@@ -301,12 +307,14 @@ func (h *Handler) initCommands() {
 			Help:    "Updates documents that are matched by the query.",
 		},
 		"updateUser": {
-			handler: h.msgUpdateUser,
-			Help:    "Updates user.",
+			userAdmin: true,
+			handler:   h.msgUpdateUser,
+			Help:      "Updates user.",
 		},
 		"usersInfo": {
-			handler: h.msgUsersInfo,
-			Help:    "Returns information about users.",
+			userAdmin: true,
+			handler:   h.msgUsersInfo,
+			Help:      "Returns information about users.",
 		},
 		"validate": {
 			handler: h.msgValidate,

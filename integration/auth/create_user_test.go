@@ -263,7 +263,6 @@ func TestCreateUserCommand(t *testing.T) {
 				Name:    "TypeMismatch",
 				Message: "BSON field 'createUser.roles' is the wrong type 'string', expected type 'array'",
 			},
-			failsForFerretDB: "https://github.com/FerretDB/FerretDB-DocumentDB/issues/934",
 		},
 	}
 
