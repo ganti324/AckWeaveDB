@@ -9,6 +9,7 @@ Every claim here matches the [project README](../README.md); update both togethe
 | [One-pager](one-pager.md)                | A single page to share with engineers or link from talks             |
 | [Launch post](launch-post.md)            | A blog, dev.to, or Medium announcement                               |
 | [Social posts](social-posts.md)          | Hacker News, Reddit, LinkedIn, X/Bluesky, and GitHub Discussions     |
+| [Outreach follow-through](outreach.md)    | GitHub settings, newsletter pitch, talk abstract, and launch checklist |
 | [Social card (SVG)](social-card.svg)     | Editable source for the repository preview image                     |
 | [Social card (PNG)](social-card.png)     | Upload in GitHub repository settings under **Social preview**        |
 
