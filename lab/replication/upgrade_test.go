@@ -56,16 +56,18 @@ func TestBackendUpgradeRollback(t *testing.T) {
 	dsn := os.Getenv("PARROTDB_LAB_PRIMARY")
 	pg := connect(t, ctx, dsn)
 	requireTLS(t, ctx, pg)
-	var pgVersion string
-	require.NoError(t, pg.QueryRow(ctx, "SHOW server_version").Scan(&pgVersion))
+	var pgVersion int
+	require.NoError(t, pg.QueryRow(ctx, "SELECT current_setting('server_version_num')::integer").Scan(&pgVersion))
 
 	if stage == "upgraded" {
-		require.Regexp(t, `^17\.6\b`, pgVersion)
+		require.Equal(t, 170012, pgVersion)
 	} else {
-		require.Regexp(t, `^17\.5\b`, pgVersion)
+		require.Equal(t, 170005, pgVersion)
 	}
 
 	requireDocumentDBVersion(t, ctx, pg, previousVersion)
+
+	extensionVersion := previousVersion
 
 	if stage == "upgraded" {
 		_, err := pg.Exec(ctx, `
@@ -76,6 +78,7 @@ func TestBackendUpgradeRollback(t *testing.T) {
 		`)
 		require.NoError(t, err)
 		requireDocumentDBVersion(t, ctx, pg, targetVersion)
+		extensionVersion = targetVersion
 	}
 
 	db := mongoClient(t, dsn).Database(database)
@@ -110,7 +113,8 @@ func TestBackendUpgradeRollback(t *testing.T) {
 	).Scan(&policy))
 	require.Equal(t, "local", policy)
 	insert(t, ctx, coll, stage)
-	t.Logf("%s: verified data, unique index and local durability on PostgreSQL %s", stage, pgVersion)
+	t.Logf("%s: verified data, unique index and local durability (server_version_num=%d, DocumentDB %s)",
+		stage, pgVersion, extensionVersion)
 }
 
 func requireDocumentDBVersion(t *testing.T, ctx context.Context, pg *pgx.Conn, expected string) {

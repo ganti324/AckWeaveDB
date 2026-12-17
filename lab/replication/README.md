@@ -21,10 +21,10 @@ different durability policies:
 | `durability: "quorum"` | `synchronous_commit=remote_apply` | The primary waits for PostgreSQL's configured synchronous standby policy to apply the commit. |
 
 For example, `db.RunCommand(ctx, bson.D{{"create", "orders"}, {"durability", "quorum"}})` creates a
-collection with remote-apply acknowledgments. The first such collection creates
-`public.parrotdb_collection_durability` in PostgreSQL; the configured PostgreSQL role needs permission
-to create a table in `public`. Other ParrotDB instances sharing the PostgreSQL database need
-permission to read and update this table.
+collection with remote-apply acknowledgments.
+The first such collection creates `public.parrotdb_collection_durability` in PostgreSQL;
+the configured PostgreSQL role needs permission to create a table in `public`.
+Other ParrotDB instances sharing the PostgreSQL database need permission to read and update this table.
 The metadata follows collection rename and is removed on
 collection or database drop in the same PostgreSQL transaction as the namespace change.
 The lab forces policy writes to fail and checks that the namespace changes roll back too.
@@ -35,13 +35,14 @@ in-flight write may already have looked up its policy.
 The collection policy is applied to MongoDB insert, update, delete, and find-and-modify commands.
 These commands also honor `writeConcern.w` values `1` and `"majority"`: explicit `w: 1` overrides a
 quorum collection policy, while `"majority"` overrides the default policy and waits for a configured
-synchronous standby to apply the commit. Unsupported options such as `j` and `wtimeoutMS`, and
-unacknowledged `w: 0`, are rejected.
+synchronous standby to apply the commit.
+Unsupported options such as `j`, `wtimeoutMS`, and unacknowledged `w: 0` are rejected.
 
 The test reuses one PostgreSQL connection to check that session settings are reset, rejects unknown
-policies, and verifies that metadata follows collection rename and is removed on drop. It stops one
-standby and verifies a quorum write can proceed through the other. With both standbys stopped, local
-and `w: 1` writes succeed while an explicit majority write reaches PostgreSQL's `SyncRep` wait.
+policies, and verifies that metadata follows collection rename and is removed on drop.
+It stops one standby and verifies a quorum write can proceed through the other.
+With both standbys stopped, local and `w: 1` writes succeed while an explicit majority write reaches
+PostgreSQL's `SyncRep` wait.
 Restarting one standby lets that pending write complete.
 
 The script also runs `BenchmarkWritePolicies`, a concurrent insert benchmark that reports Go benchmark
@@ -83,10 +84,12 @@ See the PostgreSQL documentation for
 and [continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html).
 
 The hosted lab also rehearses replacing and rolling back the ParrotDB binary from baseline `8c9be724` without
-changing the PostgreSQL or DocumentDB versions. To run it locally, set `PARROTDB_LAB_BASELINE` and `PARROTDB_LAB_CANDIDATE` to the
+changing the PostgreSQL or DocumentDB versions.
+To run it locally, set `PARROTDB_LAB_BASELINE` and `PARROTDB_LAB_CANDIDATE` to the
 absolute paths of two standalone binaries built from the revisions being tested, then run the same lab script.
 It writes using the baseline, reads that write and adds another using the candidate, then rolls back and verifies
-both writes are readable and a new write succeeds. All three stages check that the quorum collection policy survives.
+both writes are readable and a new write succeeds.
+All three stages check that the quorum collection policy survives.
 This is a binary-only rehearsal, not proof that PostgreSQL or DocumentDB can be downgraded in place.
 
 ## Backend upgrade and rollback
@@ -98,28 +101,31 @@ bash lab/replication/run.sh --backend-upgrade
 ```
 
 The rehearsal moves the same data volume from PostgreSQL 17.5 with DocumentDB 0.106 to
-PostgreSQL 17.6 with DocumentDB 0.107.
+PostgreSQL 17.12 with DocumentDB 0.107.
+It builds the target from a digest-pinned DocumentDB image and installs exact PostgreSQL package versions
+from the image's signed APT repository.
 It updates `documentdb_core` and `documentdb` together and verifies the installed versions,
 an existing document, enforcement of a unique index, the collection durability policy, and a new write.
 To roll back, it starts the original image with a **fresh** volume populated from the pre-upgrade snapshot.
 The restored backend accepts writes, but it does not contain writes acknowledged after the snapshot.
 Do not point the old image at the upgraded volume.
 
-These are historical image versions pinned to reproduce this specific migration, not recommended
-production versions.
+This tests one backend combination; it does not qualify the image for production.
 This lab uses a clean-shutdown snapshot of a disposable single primary on one Docker host.
 It does not validate PostgreSQL major upgrades, rolling upgrades of a live cluster, or recovery of
 post-upgrade writes.
 
 ## Durability trade-offs
 
-The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
-does not guarantee that the write survived on a standby if the primary is lost. A quorum write can
-wait if neither standby can apply it; a client timeout does not establish that the write rolled back.
+The trade-off is availability versus the guarantee at acknowledgment time.
+A local acknowledgment does not guarantee that the write survived on a standby if the primary is lost.
+A quorum write can wait if neither standby can apply it; a client timeout does not establish that the write rolled back.
 The latency numbers are illustrative, not production benchmarks.
 
 This uses [PostgreSQL synchronous replication](https://www.postgresql.org/docs/17/warm-standby.html#SYNCHRONOUS-REPLICATION)
-already available underneath FerretDB. The mapping of MongoDB `w: "majority"` to PostgreSQL remote
+already available underneath FerretDB.
+The mapping of MongoDB `w: "majority"` to PostgreSQL remote
 apply depends on the operator configuring synchronous standbys to match the desired failure model;
-ParrotDB does not model MongoDB voting members. It does not apply policies to aggregation `$out`/`$merge`
+ParrotDB does not model MongoDB voting members.
+It does not apply policies to aggregation `$out`/`$merge`
 stages or provide automatic primary failover, sharding, or a custom consensus/transaction protocol.

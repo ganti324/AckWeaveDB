@@ -22,6 +22,7 @@ PARROTDB_LAB_PASSWORD=$(openssl rand -hex 24)
 project_id=$(openssl rand -hex 6)
 PARROTDB_LAB_PROJECT="parrotdb-lab-$project_id"
 work_dir=$(mktemp -d)
+upgrade_image=
 export PARROTDB_LAB_CERT_DIR="$work_dir/tls"
 export PARROTDB_LAB_RESTORE_KEY_DIR="$work_dir/restore-key"
 compose=(docker compose --project-name "$PARROTDB_LAB_PROJECT" --file lab/replication/compose.yml)
@@ -43,6 +44,9 @@ cleanup() {
     "${rollback[@]}" down --volumes || result=1
   fi
   "${compose[@]}" --profile backup-restore down --volumes || result=1
+  if [ -n "$upgrade_image" ]; then
+    docker image rm "$upgrade_image" || result=1
+  fi
   rm -rf "$work_dir" || result=1
   exit "$result"
 }
@@ -95,6 +99,9 @@ test_backend_stage() {
 
 if [ "$mode" = --backend-upgrade ]; then
   previous_image=ghcr.io/ferretdb/postgres-documentdb:17-0.106.0-ferretdb-2.5.0@sha256:4a2364db8c91fd82855a4eab326202e247aa9ed6a6e8a85c76c1693a5a9ab408
+  candidate_image="$PARROTDB_LAB_PROJECT-backend:17"
+  docker build --tag "$candidate_image" - < lab/replication/backend-upgrade.Dockerfile
+  upgrade_image=$candidate_image
   export PARROTDB_LAB_POSTGRES_IMAGE=$previous_image
   "${compose[@]}" up --wait --wait-timeout 90 primary
   export PARROTDB_LAB_PRIMARY
@@ -106,7 +113,7 @@ if [ "$mode" = --backend-upgrade ]; then
     tar -C "$PGDATA" -cf - .
   ' > "$work_dir/pre-upgrade.tar"
 
-  unset PARROTDB_LAB_POSTGRES_IMAGE
+  export PARROTDB_LAB_POSTGRES_IMAGE=$upgrade_image
   "${compose[@]}" up --force-recreate --wait --wait-timeout 90 primary
   test_backend_stage upgraded "${compose[@]}"
   "${compose[@]}" stop primary
