@@ -22,9 +22,7 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/FerretDB/wire/wirebson"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
 )
@@ -125,14 +123,7 @@ func (h *Handler) msgRenameCollection(connCtx context.Context, req *middleware.R
 		)
 	}
 
-	err = h.p.WithConn(func(conn *pgx.Conn) error {
-		return documentdb_api.RenameCollection(connCtx, conn, h.L, oldDBName, oldCName, newCName, dropTarget)
-	})
-	if err != nil {
-		return nil, lazyerrors.Error(err)
-	}
-
-	if err = h.p.RenameCollectionDurability(connCtx, oldDBName, oldCName, newCName); err != nil {
+	if err = h.p.RenameCollection(connCtx, oldDBName, oldCName, newCName, dropTarget); err != nil {
 		return nil, lazyerrors.Error(err)
 	}
 

@@ -90,6 +90,9 @@ func TestWriteAcknowledgments(t *testing.T) {
 			"durability", policy,
 		))).Err())
 	}
+
+	testDurabilityDDLAtomicity(t, ctx, client, primary)
+
 	var storedPolicy string
 	require.NoError(t, primary.QueryRow(ctx, `
 		SELECT durability FROM public.parrotdb_collection_durability
@@ -216,6 +219,63 @@ func TestWriteAcknowledgments(t *testing.T) {
 	require.Zero(t, policyCount)
 
 	testPointInTimeRecovery(t, ctx, primary, db, primaryURL, project, root)
+}
+
+func testDurabilityDDLAtomicity(t *testing.T, ctx context.Context, client *mongo.Client, pg *pgx.Conn) {
+	t.Helper()
+
+	db := client.Database("parrotdb_ddl_atomic")
+	create := func(name, policy string) error {
+		return db.RunCommand(ctx, rawBSON(t, wirebson.MustDocument("create", name, "durability", policy))).Err()
+	}
+
+	require.NoError(t, create("original", "quorum"))
+	insert(t, ctx, db.Collection("original"), "must-survive")
+
+	_, err := pg.Exec(ctx, `
+		CREATE FUNCTION public.reject_durability_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			RAISE EXCEPTION 'blocked durability mutation';
+		END;
+		$$;
+		CREATE TRIGGER reject_durability_mutation BEFORE INSERT OR UPDATE OR DELETE
+		ON public.parrotdb_collection_durability FOR EACH ROW EXECUTE FUNCTION public.reject_durability_mutation();
+	`)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, create("failed_create", "local"), "blocked durability mutation")
+	names, err := db.ListCollectionNames(ctx, rawBSON(t, wirebson.MustDocument()))
+	require.NoError(t, err)
+	require.Equal(t, []string{"original"}, names)
+	commands := []*wirebson.Document{
+		wirebson.MustDocument("renameCollection", "parrotdb_ddl_atomic.original", "to", "parrotdb_ddl_atomic.failed_rename"),
+		wirebson.MustDocument("drop", "original"),
+		wirebson.MustDocument("dropDatabase", int32(1)),
+	}
+
+	for _, command := range commands {
+		adminDB := db
+		if command.Command() == "renameCollection" {
+			adminDB = client.Database("admin")
+		}
+
+		require.ErrorContains(t, adminDB.RunCommand(ctx, rawBSON(t, command)).Err(), "blocked durability mutation")
+		remaining, listErr := db.ListCollectionNames(ctx, rawBSON(t, wirebson.MustDocument()))
+		require.NoError(t, listErr)
+		require.Equal(t, []string{"original"}, remaining)
+	}
+
+	require.NoError(t, db.Collection("original").FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "must-survive"))).Err())
+	_, err = pg.Exec(ctx, `
+		DROP TRIGGER reject_durability_mutation ON public.parrotdb_collection_durability;
+		DROP FUNCTION public.reject_durability_mutation();
+	`)
+	require.NoError(t, err)
+	require.NoError(t, create("original", "quorum"))
+	var commandErr mongo.CommandError
+	require.ErrorAs(t, create("original", "local"), &commandErr)
+	require.Equal(t, "NamespaceExists", commandErr.Name)
+	require.NoError(t, db.Drop(ctx))
 }
 
 func testEmbeddedSecureTransport(t *testing.T, ctx context.Context, primary *pgx.Conn, primaryURL string) {
@@ -490,8 +550,10 @@ func testPointInTimeRecovery(
 
 	restoredPG := connect(t, ctx, restoredURL.String())
 	verifyRecoveredDatabase(t, ctx, restoredPG, restoredURL.String())
-	t.Logf("local recovery completed in %s (restore preparation through verified reads); "+
-		"replayed the post-backup write and excluded the later deletion and insert", time.Since(recoveryStarted))
+	t.Logf(
+		"local recovery completed in %s (restore preparation through verified reads); "+
+			"replayed the post-backup write and excluded the later deletion and insert", time.Since(recoveryStarted),
+	)
 
 	require.NoError(t, restoredPG.Close(ctx))
 	compose(t, ctx, project, root, "stop", "restored")

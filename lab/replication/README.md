@@ -24,9 +24,13 @@ For example, `db.RunCommand(ctx, bson.D{{"create", "orders"}, {"durability", "qu
 collection with remote-apply acknowledgments. The first such collection creates
 `public.parrotdb_collection_durability` in PostgreSQL; the configured PostgreSQL role needs permission
 to create a table in `public`. Other ParrotDB instances sharing the PostgreSQL database need
-permission to read and update this table. The metadata follows collection rename and is removed on
-collection or database drop. Policies are set at collection creation; changing them later is not yet
-supported.
+permission to read and update this table.
+The metadata follows collection rename and is removed on
+collection or database drop in the same PostgreSQL transaction as the namespace change.
+The lab forces policy writes to fail and checks that the namespace changes roll back too.
+Policies are set at collection creation; retrying with a different policy is rejected.
+Pause application writes to affected namespaces before administrative renames and drops because an
+in-flight write may already have looked up its policy.
 
 The collection policy is applied to MongoDB insert, update, delete, and find-and-modify commands.
 These commands also honor `writeConcern.w` values `1` and `"majority"`: explicit `w: 1` overrides a

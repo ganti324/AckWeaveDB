@@ -19,9 +19,7 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/FerretDB/wire/wirebson"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 )
 
@@ -43,14 +41,7 @@ func (h *Handler) msgDropDatabase(connCtx context.Context, req *middleware.Reque
 	// Should we manually close all cursors for the database?
 	// TODO https://github.com/FerretDB/FerretDB-DocumentDB/issues/17
 
-	err = h.p.WithConn(func(conn *pgx.Conn) error {
-		return documentdb_api.DropDatabase(connCtx, conn, h.L, dbName, nil)
-	})
-	if err != nil {
-		return nil, lazyerrors.Error(err)
-	}
-
-	if err = h.p.DeleteDatabaseDurability(connCtx, dbName); err != nil {
+	if err = h.p.DropDatabase(connCtx, dbName); err != nil {
 		return nil, lazyerrors.Error(err)
 	}
 

@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/parrotdb-recovery.yml'
-      - 'lab/replication/**'
+      - ".github/workflows/parrotdb-recovery.yml"
+      - "lab/replication/**"
   workflow_dispatch:
 
 permissions:

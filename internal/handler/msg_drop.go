@@ -21,9 +21,7 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/FerretDB/wire/wirebson"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
 	"github.com/FerretDB/FerretDB/v2/internal/util/must"
@@ -60,17 +58,8 @@ func (h *Handler) msgDrop(connCtx context.Context, req *middleware.Request) (*mi
 	// Should we manually close all cursors for the collection?
 	// TODO https://github.com/FerretDB/FerretDB-DocumentDB/issues/17
 
-	var dropped bool
-
-	err = h.p.WithConn(func(conn *pgx.Conn) error {
-		dropped, err = documentdb_api.DropCollection(connCtx, conn, h.L, dbName, collectionName, nil, nil, false)
-		return err
-	})
+	dropped, err := h.p.DropCollection(connCtx, dbName, collectionName)
 	if err != nil {
-		return nil, lazyerrors.Error(err)
-	}
-
-	if err = h.p.DeleteCollectionDurability(connCtx, dbName, collectionName); err != nil {
 		return nil, lazyerrors.Error(err)
 	}
 

@@ -22,9 +22,7 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/FerretDB/wire/wirebson"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api"
 	"github.com/FerretDB/FerretDB/v2/internal/handler/middleware"
 	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
 )
@@ -66,18 +64,8 @@ func (h *Handler) msgCreate(connCtx context.Context, req *middleware.Request) (*
 		return nil, err
 	}
 
-	err = h.p.WithConn(func(conn *pgx.Conn) error {
-		_, err = documentdb_api.CreateCollection(connCtx, conn, h.L, dbName, collectionName)
-		return err
-	})
-	if err != nil {
+	if err = h.p.CreateCollection(connCtx, dbName, collectionName, durability); err != nil {
 		return nil, lazyerrors.Error(err)
-	}
-
-	if durability != "" {
-		if err = h.p.SetCollectionDurability(connCtx, dbName, collectionName, durability); err != nil {
-			return nil, lazyerrors.Error(err)
-		}
 	}
 
 	return middleware.ResponseDoc(req, wirebson.MustDocument(

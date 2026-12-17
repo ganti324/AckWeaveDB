@@ -23,6 +23,9 @@ import (
 
 	"github.com/AlekSi/lazyerrors"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/FerretDB/FerretDB/v2/internal/documentdb/documentdb_api"
+	"github.com/FerretDB/FerretDB/v2/internal/mongoerrors"
 )
 
 const collectionDurabilityTable = "public.parrotdb_collection_durability"
@@ -38,39 +41,53 @@ const (
 	DurabilityQuorum Durability = "quorum"
 )
 
-// SetCollectionDurability stores a collection's write acknowledgment policy.
-func (p *Pool) SetCollectionDurability(ctx context.Context, database, collection string, durability Durability) error {
-	setting, ok := synchronousCommitSetting(durability)
-	if !ok {
-		return fmt.Errorf("unsupported collection durability %q", durability)
-	}
-
+// CreateCollection creates a collection and its optional write policy atomically.
+func (p *Pool) CreateCollection(ctx context.Context, database, collection string, durability Durability) error {
 	return p.WithConn(func(conn *pgx.Conn) error {
-		return p.withSynchronousCommit(ctx, conn, setting, func() error {
-			_, err := conn.Exec(
-				ctx,
-				`
-				CREATE TABLE IF NOT EXISTS `+collectionDurabilityTable+` (
-					database_name text NOT NULL,
-					collection_name text NOT NULL,
-					durability text NOT NULL CHECK (durability IN ('local', 'quorum')),
-					PRIMARY KEY (database_name, collection_name)
-				)
-				`,
-			)
+		if durability == "" {
+			_, err := documentdb_api.CreateCollection(ctx, conn, p.l, database, collection)
+			return err
+		}
+
+		setting, ok := synchronousCommitSetting(durability)
+		if !ok {
+			return fmt.Errorf("unsupported collection durability %q", durability)
+		}
+
+		err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			created, err := documentdb_api.CreateCollection(ctx, tx.Conn(), p.l, database, collection)
 			if err != nil {
-				return lazyerrors.Error(err)
+				return err
 			}
 
-			p.durabilityTableExists.Store(true)
+			if !created {
+				existing, lookupErr := p.collectionDurability(ctx, tx.Conn(), database, collection)
+				if lookupErr != nil {
+					return lookupErr
+				}
 
-			_, err = conn.Exec(
+				if existing != durability {
+					return mongoerrors.New(mongoerrors.ErrNamespaceExists, "Collection already has a different durability policy")
+				}
+
+				return nil
+			}
+
+			if _, err = tx.Exec(ctx, "SET LOCAL synchronous_commit TO '"+setting+"'"); err != nil {
+				return err
+			}
+
+			if !p.durabilityTableExists.Load() {
+				if err = createDurabilityTable(ctx, tx); err != nil {
+					return err
+				}
+			}
+
+			_, err = tx.Exec(
 				ctx,
 				`
 				INSERT INTO `+collectionDurabilityTable+` (database_name, collection_name, durability)
 				VALUES ($1, $2, $3)
-				ON CONFLICT (database_name, collection_name)
-				DO UPDATE SET durability = EXCLUDED.durability
 				`,
 				database,
 				collection,
@@ -79,88 +96,84 @@ func (p *Pool) SetCollectionDurability(ctx context.Context, database, collection
 
 			return err
 		})
-	})
-}
 
-// DeleteCollectionDurability removes a collection's stored write policy.
-func (p *Pool) DeleteCollectionDurability(ctx context.Context, database, collection string) error {
-	return p.WithConn(func(conn *pgx.Conn) error {
-		exists, err := collectionDurabilityTableExists(ctx, conn)
-		if err != nil || !exists {
-			return err
+		if err == nil {
+			p.durabilityTableExists.Store(true)
 		}
-
-		_, err = conn.Exec(
-			ctx,
-			`
-			DELETE FROM `+collectionDurabilityTable+`
-			WHERE database_name = $1 AND collection_name = $2
-			`,
-			database,
-			collection,
-		)
 
 		return err
 	})
 }
 
-// DeleteDatabaseDurability removes stored write policies for a database.
-func (p *Pool) DeleteDatabaseDurability(ctx context.Context, database string) error {
-	return p.WithConn(func(conn *pgx.Conn) error {
-		exists, err := collectionDurabilityTableExists(ctx, conn)
-		if err != nil || !exists {
-			return err
-		}
-
-		_, err = conn.Exec(
-			ctx,
-			`
-			DELETE FROM `+collectionDurabilityTable+`
-			WHERE database_name = $1
-			`,
-			database,
-		)
-
+// createDurabilityTable serializes creation across pools before publishing the table.
+func createDurabilityTable(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", collectionDurabilityTable); err != nil {
 		return err
-	})
+	}
+
+	exists, err := collectionDurabilityTableExists(ctx, tx.Conn())
+	if err != nil || exists {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS `+collectionDurabilityTable+` (
+			database_name text NOT NULL,
+			collection_name text NOT NULL,
+			durability text NOT NULL CHECK (durability IN ('local', 'quorum')),
+			PRIMARY KEY (database_name, collection_name)
+		)
+	`)
+
+	return err
 }
 
-// RenameCollectionDurability moves the source policy to the renamed collection.
-func (p *Pool) RenameCollectionDurability(ctx context.Context, database, source, target string) error {
-	return p.WithConn(func(conn *pgx.Conn) (err error) {
-		exists, err := collectionDurabilityTableExists(ctx, conn)
-		if err != nil || !exists {
-			return err
-		}
+// DropCollection drops a collection and removes its policy atomically.
+func (p *Pool) DropCollection(ctx context.Context, database, collection string) (bool, error) {
+	var dropped bool
 
-		tx, err := conn.Begin(ctx)
+	err := p.withDurabilityTx(ctx, func(tx pgx.Tx) error {
+		var err error
+
+		dropped, err = documentdb_api.DropCollection(ctx, tx.Conn(), p.l, database, collection, nil, nil, false)
 		if err != nil {
-			return lazyerrors.Error(err)
+			return err
 		}
 
-		defer func() {
-			rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+		return deleteDurability(ctx, tx, database, collection)
+	})
 
-			rollbackErr := tx.Rollback(rollbackCtx)
-			if rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
-				err = errors.Join(err, fmt.Errorf("rollback collection durability rename: %w", rollbackErr))
-			}
-		}()
+	return dropped, err
+}
 
-		if _, err = tx.Exec(
-			ctx,
-			`
-			DELETE FROM `+collectionDurabilityTable+`
-			WHERE database_name = $1 AND collection_name = $2
-			`,
-			database,
-			target,
-		); err != nil {
-			return lazyerrors.Error(err)
+// DropDatabase drops a database and removes its policies atomically.
+func (p *Pool) DropDatabase(ctx context.Context, database string) error {
+	return p.withDurabilityTx(ctx, func(tx pgx.Tx) error {
+		if err := documentdb_api.DropDatabase(ctx, tx.Conn(), p.l, database, nil); err != nil {
+			return err
 		}
 
-		if _, err = tx.Exec(
+		return deleteDurability(ctx, tx, database, "")
+	})
+}
+
+// RenameCollection renames a collection and moves its policy atomically.
+func (p *Pool) RenameCollection(ctx context.Context, database, source, target string, dropTarget bool) error {
+	return p.withDurabilityTx(ctx, func(tx pgx.Tx) error {
+		if err := documentdb_api.RenameCollection(ctx, tx.Conn(), p.l, database, source, target, dropTarget); err != nil {
+			return err
+		}
+
+		exists, err := collectionDurabilityTableExists(ctx, tx.Conn())
+		if err != nil || !exists {
+			return err
+		}
+
+		if err = deleteDurabilityRows(ctx, tx, database, target); err != nil {
+			return err
+		}
+
+		_, err = tx.Exec(
 			ctx,
 			`
 			UPDATE `+collectionDurabilityTable+`
@@ -170,12 +183,36 @@ func (p *Pool) RenameCollectionDurability(ctx context.Context, database, source,
 			database,
 			source,
 			target,
-		); err != nil {
-			return lazyerrors.Error(err)
-		}
+		)
 
-		return tx.Commit(ctx)
+		return err
 	})
+}
+
+func (p *Pool) withDurabilityTx(ctx context.Context, f func(pgx.Tx) error) error {
+	return p.WithConn(func(conn *pgx.Conn) error {
+		return pgx.BeginFunc(ctx, conn, f)
+	})
+}
+
+func deleteDurability(ctx context.Context, tx pgx.Tx, database, collection string) error {
+	exists, err := collectionDurabilityTableExists(ctx, tx.Conn())
+	if err != nil || !exists {
+		return err
+	}
+
+	return deleteDurabilityRows(ctx, tx, database, collection)
+}
+
+func deleteDurabilityRows(ctx context.Context, tx pgx.Tx, database, collection string) error {
+	_, err := tx.Exec(
+		ctx, `
+		DELETE FROM `+collectionDurabilityTable+`
+		WHERE database_name = $1 AND ($2 = '' OR collection_name = $2)
+		`, database, collection,
+	)
+
+	return err
 }
 
 // WithCollectionWrite applies the collection's policy for one write and restores the session setting.

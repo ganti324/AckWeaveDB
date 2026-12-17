@@ -22,6 +22,8 @@ quorum/majority writes, otherwise the write fails rather than silently degrading
 
 Other `writeConcern` options, including `w: 0`, `j`, and `wtimeoutMS`, are rejected as unsupported.
 Collection policies are set at creation and are not yet alterable.
+An explicit `create` retry with a different policy is rejected.
+Pause application writes to affected namespaces before administrative collection renames or drops.
 Neither policy is applied to aggregation `$out`/`$merge`.
 Automatic primary failover is not built into ParrotDB itself.
 Sharding and a new consensus protocol are not implemented.
