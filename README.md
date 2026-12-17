@@ -8,17 +8,20 @@ Collections can opt into primary-local or PostgreSQL synchronous-replica acknowl
 db.runCommand({ create: 'orders', durability: 'quorum' })
 ```
 
-`durability` is a ParrotDB extension, not a MongoDB option. `local` acknowledges after the primary
-flushes its WAL; `quorum` uses PostgreSQL `synchronous_commit=remote_apply` and waits for PostgreSQL's
-configured synchronous standby policy. The first collection using this option creates a metadata table
-in PostgreSQL's `public` schema, so the PostgreSQL role needs permission to create tables there.
+`durability` is a ParrotDB extension, not a MongoDB option.
+`local` acknowledges after the primary flushes its WAL; `quorum` uses PostgreSQL
+`synchronous_commit=remote_apply` and waits for PostgreSQL's configured synchronous standby policy.
+The first collection using this option creates a metadata table in PostgreSQL's `public` schema,
+so the PostgreSQL role needs permission to create tables there.
 
 For insert, update, delete, and find-and-modify commands, ParrotDB also supports the `writeConcern.w`
-subset `1` and `"majority"`. These override the collection policy for that operation: `1` requests
-primary-local WAL acknowledgment, and `"majority"` requests PostgreSQL synchronous remote apply. The
-majority mapping is only as strong as PostgreSQL's configured synchronous standby policy; it is not a
-MongoDB replica-set voting implementation. A non-empty `synchronous_standby_names` is required for
-quorum/majority writes, otherwise the write fails rather than silently degrading.
+subset `1` and `"majority"`.
+These override the collection policy for that operation: `1` requests primary-local WAL
+acknowledgment, and `"majority"` requests PostgreSQL synchronous remote apply.
+The majority mapping is only as strong as PostgreSQL's configured synchronous standby policy; it is not a
+MongoDB replica-set voting implementation.
+A non-empty `synchronous_standby_names` is required for quorum/majority writes, otherwise the write
+fails rather than silently degrading.
 
 Other `writeConcern` options, including `w: 0`, `j`, and `wtimeoutMS`, are rejected as unsupported.
 Collection policies are set at creation and are not yet alterable.
@@ -30,6 +33,11 @@ Sharding and a new consensus protocol are not implemented.
 The [replication lab](lab/replication/README.md) covers write durability, benchmarks, and a local
 point-in-time recovery exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
 experimental externally managed Patroni/etcd/HAProxy setup.
+
+For deployment experiments, see [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
+[single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
+and [durability monitoring](website/docs/configuration/observability.md#monitor-parrotdb-durability-separately).
+These fork-specific guides are maintained on GitHub, not on the upstream FerretDB documentation site.
 
 The fork's [Packages workflow](https://github.com/ganti324/ParrotDB/actions/workflows/packages.yml)
 builds experimental Linux binaries for `amd64` and `arm64` from pushes.

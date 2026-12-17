@@ -123,16 +123,21 @@ GRANT parrotdb_app_write TO application_login;
 ```
 
 In this mode, `parrotdb_app_read` allows `find`, `count`, `distinct`, cursor operations, `listCollections`, and
-`listIndexes` in the configured database. `parrotdb_app_write` additionally allows inserts, updates, deletes, and
-`findAndModify`. Writers can implicitly create collections by inserting documents. Users without either membership
-cannot access data. Grants and revocations are checked on each protected command and do not require reconnecting.
-PostgreSQL superusers retain administrative access. Use an administrator for schema changes and commands not
-covered by this policy, such as aggregation. Aggregation and administrative commands are denied to application users
+`listIndexes` in the configured database.
+`parrotdb_app_write` additionally allows inserts, updates, deletes, and `findAndModify`.
+Writers can implicitly create collections by inserting documents.
+Users without either membership cannot access data.
+Grants and revocations are checked on each protected command and do not require reconnecting.
+PostgreSQL superusers retain administrative access.
+Use an administrator for schema changes and commands not
+covered by this policy, such as aggregation.
+Aggregation and administrative commands are denied to application users
 rather than assuming they only access the configured database.
 
 These are PostgreSQL group memberships, not MongoDB role definitions.
 Applications sharing this deployment share the configured database; the policy does not isolate collections,
-documents, tenants, or direct PostgreSQL access. Keep PostgreSQL private and keep application logins non-superuser.
+documents, tenants, or direct PostgreSQL access.
+Keep PostgreSQL private and keep application logins non-superuser.
 Enable the policy on every ParrotDB instance that accepts application traffic for the backend.
 Do not roll back to a binary without this policy while application clients still have access.
 

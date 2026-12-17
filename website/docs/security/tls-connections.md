@@ -42,8 +42,8 @@ The HTTP debug listener must be disabled or bound to a loopback IP.
 Set `--listen-tls-ca-file` as well if clients must present a certificate trusted by a separate client CA.
 
 For the embedded API, set `RequireSecureTransport`, `Auth`, and the TLS listener fields in `ferretdb.Config`.
-Leave `ListenAddr` empty so no plaintext TCP listener is opened. `MongoDBURI()` returns the TLS listener
-address with `tls=true`.
+Leave `ListenAddr` empty so no plaintext TCP listener is opened.
+`MongoDBURI()` returns the TLS listener address with `tls=true`.
 
 ```go
 f, err := ferretdb.New(&ferretdb.Config{

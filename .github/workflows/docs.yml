@@ -30,12 +30,41 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  parrotdb:
+    name: Check ParrotDB operator docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.repository == 'ganti324/ParrotDB'
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          lfs: false
+
+      - name: Lint the GitHub-rendered operator guides
+        run: |
+          guides=(
+            README.md
+            lab/failover/README.md
+            lab/replication/README.md
+            website/docs/configuration/observability.md
+            website/docs/security/authentication.md
+            website/docs/security/tls-connections.md
+          )
+          docker compose run --rm --build --no-deps markdownlint --config build/.markdownlint.yml "${guides[@]}"
+          docker compose run --rm --build --no-deps textlint --config build/.textlintrc --ignore-path .prettierignore "${guides[@]}"
+
   build:
     name: Build docs
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
-    if: github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'not ready')
+    if: >-
+      github.repository != 'ganti324/ParrotDB' &&
+      (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'not ready'))
 
     permissions:
       contents: read
