@@ -1,5 +1,2 @@
-# Use development image and full tag close to the release.
-# FROM ghcr.io/ferretdb/postgres-documentdb-dev:17-0.108.0-ferretdb-2.8.0
-
-# Use moving development image during development.
-FROM ghcr.io/ferretdb/postgres-documentdb-dev:17-ferretdb
+# Keep the test backend in sync with PostgreSQLTest in build/version/documentdb.go.
+FROM ghcr.io/ferretdb/postgres-documentdb-dev:17-ferretdb@sha256:12b9b4b979517df66e0b98e13f631660cdaae43497bc1e0d643230770fe21b58

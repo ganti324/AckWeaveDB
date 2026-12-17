@@ -1261,6 +1261,7 @@
         "title": "FindOneResponseBody",
         "type": "object",
         "description": "The result of a findOne operation.",
+        "required": ["document"],
         "properties": {
           "document": {
             "x-go-type": "json.RawMessage",
