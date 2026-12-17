@@ -1,4 +1,4 @@
-name: ParrotDB labs
+name: AckWeaveDB labs
 
 on:
   pull_request:
@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - main-*
+      - ackweavedb-*
       - parrotdb-*
   workflow_dispatch:
 

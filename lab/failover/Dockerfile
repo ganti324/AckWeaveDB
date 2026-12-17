@@ -9,10 +9,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY patroni.yml /etc/patroni.yml
-COPY post-bootstrap.sh /usr/local/bin/parrotdb-post-bootstrap
-COPY entrypoint.sh /usr/local/bin/parrotdb-patroni-entrypoint
+COPY post-bootstrap.sh /usr/local/bin/ackweavedb-post-bootstrap
+COPY entrypoint.sh /usr/local/bin/ackweavedb-patroni-entrypoint
 
-RUN chmod 0755 /usr/local/bin/parrotdb-post-bootstrap /usr/local/bin/parrotdb-patroni-entrypoint
+RUN chmod 0755 /usr/local/bin/ackweavedb-post-bootstrap /usr/local/bin/ackweavedb-patroni-entrypoint
 
-ENTRYPOINT ["/usr/local/bin/parrotdb-patroni-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/ackweavedb-patroni-entrypoint"]
 CMD ["/etc/patroni.yml"]

@@ -31,10 +31,10 @@ env:
 
 jobs:
   parrotdb:
-    name: Check ParrotDB operator docs
+    name: Check AckWeaveDB operator docs
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    if: github.repository == 'ganti324/ParrotDB'
+    if: github.repository == 'ganti324/AckWeaveDB'
     permissions:
       contents: read
 
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 10
 
     if: >-
-      github.repository != 'ganti324/ParrotDB' &&
+      github.repository != 'ganti324/AckWeaveDB' &&
       (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'not ready'))
 
     permissions:

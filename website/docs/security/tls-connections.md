@@ -25,7 +25,7 @@ Example: `mongodb://ferretdb:27018/?tls=true&tlsCAFile=companyRootCA.pem`.
 
 ## Require verified TLS
 
-For the standalone ParrotDB server, enable `--require-secure-transport` to reject unsafe transport settings at startup.
+For the standalone AckWeaveDB server, enable `--require-secure-transport` to reject unsafe transport settings at startup.
 Enabling `--listen-tls` alone does not disable the default plaintext TCP listener.
 
 ```sh

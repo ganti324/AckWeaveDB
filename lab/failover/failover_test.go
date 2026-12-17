@@ -158,8 +158,8 @@ func testQuorumLoss(
 	))).Err()
 
 	cancelWrite()
-	require.Error(t, err, "ParrotDB acknowledged a write without an etcd quorum")
-	t.Log("no PostgreSQL node was writable and ParrotDB did not acknowledge a local write without an etcd quorum")
+	require.Error(t, err, "AckWeaveDB acknowledged a write without an etcd quorum")
+	t.Log("no PostgreSQL node was writable and AckWeaveDB did not acknowledge a local write without an etcd quorum")
 
 	runCompose(t, ctx, project, root, "start", "etcd-a", "etcd-b")
 	leader := waitForLeader(t, ctx, restURLs, "")
@@ -431,7 +431,7 @@ func waitForRead(t *testing.T, ctx context.Context, coll *mongo.Collection, id b
 
 		select {
 		case <-ctx.Done():
-			t.Fatalf("ParrotDB did not recover its PostgreSQL connection: %v (last error: %v)", ctx.Err(), err)
+			t.Fatalf("AckWeaveDB did not recover its PostgreSQL connection: %v (last error: %v)", ctx.Err(), err)
 		case <-ticker.C:
 		}
 	}

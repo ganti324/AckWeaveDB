@@ -1,10 +1,10 @@
-name: ParrotDB off-host recovery
+name: AckWeaveDB off-host recovery
 
 on:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/parrotdb-recovery.yml"
+      - ".github/workflows/ackweavedb-recovery.yml"
       - "lab/replication/**"
   workflow_dispatch:
 
@@ -69,7 +69,7 @@ jobs:
           umask 077
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -keyout "$RUNNER_TEMP/backup.key" -out "$RUNNER_TEMP/backup.crt" \
-            -subj '/CN=ParrotDB off-host lab backup recipient'
+            -subj '/CN=AckWeaveDB off-host lab backup recipient'
 
       - name: Share only the public certificate
         uses: actions/upload-artifact@v6

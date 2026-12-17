@@ -1,4 +1,4 @@
-# ParrotDB failover lab
+# AckWeaveDB failover lab
 
 Run from the repository root with Go 1.26.12+, Docker Compose v2 and `openssl`:
 
@@ -13,7 +13,7 @@ HAProxy is pulled by digest from Google's Docker Hub mirror.
 
 The integration test writes a document using `writeConcern: { w: "majority" }`, waits until Patroni
 reports a streaming synchronous standby, then force-stops the elected primary.
-It verifies that a standby is promoted, the acknowledged document remains readable through the same ParrotDB process,
+It verifies that a standby is promoted, the acknowledged document remains readable through the same AckWeaveDB process,
 new writes work after reconnection, and the former primary rejoins as a streaming standby.
 
 Next, the test disconnects the active primary from the etcd network while leaving its database
@@ -24,11 +24,11 @@ The replacement accepts a majority write before the partition heals, and the iso
 
 The test then stops two of the three etcd members to remove the coordination quorum.
 It checks each PostgreSQL node directly to confirm it is stopped or in recovery, and checks that
-ParrotDB cannot acknowledge even a local write.
+AckWeaveDB cannot acknowledge even a local write.
 When quorum returns, the test verifies that the previously acknowledged document is still present,
 the write attempted during the outage is absent, and a new majority write succeeds.
 
-This demonstrates external primary management; failover is not implemented inside ParrotDB.
+This demonstrates external primary management; failover is not implemented inside AckWeaveDB.
 The lab disables Patroni's watchdog because its Docker containers do not have a watchdog device.
 That removes an important fencing safeguard, so this topology and its test result are not a
 production deployment recommendation.

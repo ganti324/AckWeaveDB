@@ -48,7 +48,7 @@ bootstrap:
     - data-checksums
     - auth-local: trust
     - auth-host: scram-sha-256
-  post_bootstrap: /usr/local/bin/parrotdb-post-bootstrap
+  post_bootstrap: /usr/local/bin/ackweavedb-post-bootstrap
 
 postgresql:
   listen: 0.0.0.0:5432

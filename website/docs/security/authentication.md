@@ -82,12 +82,12 @@ When authentication is enabled, `createUser`, `updateUser`, `dropUser`, `dropAll
 and `usersInfo` require the client to authenticate as a PostgreSQL superuser.
 
 :::warning
-By default, ParrotDB does not enforce role-based restrictions on application data.
+By default, AckWeaveDB does not enforce role-based restrictions on application data.
 The optional single-database policy below is not a multi-tenant authorization boundary.
-When `createUser` is called with empty or omitted roles, ParrotDB assigns `readAnyDatabase`, not PostgreSQL superuser privileges.
+When `createUser` is called with empty or omitted roles, AckWeaveDB assigns `readAnyDatabase`, not PostgreSQL superuser privileges.
 Explicitly assigning the supported `clusterAdmin` and `readWriteAnyDatabase` role pair still grants PostgreSQL `SUPERUSER`.
 Do not assign this pair to application users.
-Keep PostgreSQL inaccessible to application clients and restrict it to trusted ParrotDB hosts.
+Keep PostgreSQL inaccessible to application clients and restrict it to trusted AckWeaveDB hosts.
 Audit previously created users for unintended PostgreSQL superuser privileges.
 :::
 
@@ -138,7 +138,7 @@ These are PostgreSQL group memberships, not MongoDB role definitions.
 Applications sharing this deployment share the configured database; the policy does not isolate collections,
 documents, tenants, or direct PostgreSQL access.
 Keep PostgreSQL private and keep application logins non-superuser.
-Enable the policy on every ParrotDB instance that accepts application traffic for the backend.
+Enable the policy on every AckWeaveDB instance that accepts application traffic for the backend.
 Do not roll back to a binary without this policy while application clients still have access.
 
 ## Disable authentication

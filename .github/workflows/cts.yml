@@ -82,10 +82,10 @@ jobs:
             fi
             sleep 1
           done
-          echo "ParrotDB did not start" >&2
+          echo "AckWeaveDB did not start" >&2
           exit 1
 
-      - name: Show ParrotDB log
+      - name: Show AckWeaveDB log
         if: failure()
         run: |
           if [ -f "$RUNNER_TEMP/ferretdb.log" ]; then

@@ -129,11 +129,11 @@ The response body is always empty, but additional information may be present in 
   That ensures that the PostgreSQL connection can be established and DocumentDB is installed correctly.
   An error response or timeout indicates a problem with the PostgreSQL or DocumentDB configuration.
 
-### Monitor ParrotDB durability separately
+### Monitor AckWeaveDB durability separately
 
 A successful readiness probe does not mean quorum writes can complete or that archived data can be restored.
 On the PostgreSQL primary, use a dedicated monitoring login with `pg_monitor` to check the synchronous standbys
-and identify ParrotDB requests waiting for replication:
+and identify AckWeaveDB requests waiting for replication:
 
 ```sql
 SELECT application_name, state, sync_state, replay_lsn

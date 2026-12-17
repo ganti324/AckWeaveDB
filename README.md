@@ -1,20 +1,20 @@
-# ParrotDB
+# AckWeaveDB
 
-ParrotDB is an **experimental MongoDB-wire-compatible database** built from [FerretDB](#ferretdb-upstream-context)
+AckWeaveDB is an **experimental MongoDB-wire-compatible database** built from [FerretDB](#ferretdb-upstream-context)
 and PostgreSQL with the DocumentDB extension.
 Its differentiator is an opt-in **per-collection write-durability policy**: choose primary-local acknowledgment
 or wait for PostgreSQL's configured synchronous replicas to apply the write.
-ParrotDB is a research preview, not production-ready.
+AckWeaveDB is a research preview, not production-ready.
 
 ## Quickstart
 
-This local development setup runs PostgreSQL/DocumentDB separately from ParrotDB.
+This local development setup runs PostgreSQL/DocumentDB separately from AckWeaveDB.
 You need Docker, Go (see [`go.mod`](go.mod) for the required version), and [MongoDB Shell](https://www.mongodb.com/docs/mongodb-shell/).
 
 Start a disposable PostgreSQL/DocumentDB backend:
 
 ```sh
-docker run --rm --name parrotdb-postgres \
+docker run --rm --name ackweavedb-postgres \
   -p 127.0.0.1:5432:5432 \
   -e POSTGRES_USER=parrot \
   -e POSTGRES_PASSWORD=parrot-dev-password \
@@ -22,11 +22,11 @@ docker run --rm --name parrotdb-postgres \
   ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0
 ```
 
-In another terminal, build and run ParrotDB from this repository:
+In another terminal, build and run AckWeaveDB from this repository:
 
 ```sh
-go build -o ./bin/parrotdb ./cmd/ferretdb
-./bin/parrotdb \
+go build -o ./bin/ackweavedb ./cmd/ferretdb
+./bin/ackweavedb \
   --listen-addr=127.0.0.1:27017 \
   --postgresql-url='postgres://parrot:parrot-dev-password@127.0.0.1:5432/postgres'
 ```
@@ -43,13 +43,13 @@ It uses `local` because it has no standby; `quorum` requires PostgreSQL synchron
 
 ## What is different
 
-`durability` is a ParrotDB extension, not a MongoDB option.
+`durability` is a AckWeaveDB extension, not a MongoDB option.
 `local` acknowledges after the primary flushes its WAL; `quorum` uses PostgreSQL
 `synchronous_commit=remote_apply` and waits for PostgreSQL's configured synchronous standby policy.
 The first collection using this option creates a metadata table in PostgreSQL's `public` schema,
 so the PostgreSQL role needs permission to create tables there.
 
-For insert, update, delete, and find-and-modify commands, ParrotDB also supports the `writeConcern.w`
+For insert, update, delete, and find-and-modify commands, AckWeaveDB also supports the `writeConcern.w`
 subset `1` and `"majority"`.
 These override the collection policy for that operation: `1` requests primary-local WAL
 acknowledgment, and `"majority"` requests PostgreSQL synchronous remote apply.
@@ -63,20 +63,23 @@ Collection policies are set at creation and are not yet alterable.
 An explicit `create` retry with a different policy is rejected.
 Pause application writes to affected namespaces before administrative collection renames or drops.
 Neither policy is applied to aggregation `$out`/`$merge`.
-Automatic primary failover is not built into ParrotDB itself.
+Automatic primary failover is not built into AckWeaveDB itself.
 Sharding and a new consensus protocol are not implemented.
 The [replication lab](lab/replication/README.md) covers write durability and recovery experiments;
 the separate [failover lab](lab/failover/README.md) demonstrates an experimental externally managed setup.
 
 ## Status and security
 
-ParrotDB has no production release.
-Its Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/ParrotDB/actions/workflows/packages.yml),
+AckWeaveDB has no production release.
+Its Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/AckWeaveDB/actions/workflows/packages.yml),
 not supported production downloads.
 This fork's operator guides cover [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
 [single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
-and [durability monitoring](website/docs/configuration/observability.md#monitor-parrotdb-durability-separately).
+and [durability monitoring](website/docs/configuration/observability.md#monitor-ackweavedb-durability-separately).
 They are maintained in this repository, not on the upstream FerretDB documentation site.
+AckWeaveDB was previously named ParrotDB; old repository URLs redirect.
+PostgreSQL objects such as `parrotdb_collection_durability`, `parrotdb_app_read`, and `parrotdb_app_write`
+keep their names for compatibility with existing deployments.
 
 ## FerretDB upstream context
 

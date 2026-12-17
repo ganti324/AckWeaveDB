@@ -1,4 +1,4 @@
-# ParrotDB replication lab
+# AckWeaveDB replication lab
 
 Run from the repository root with Go 1.26.12+, Docker Compose v2 and `openssl`:
 
@@ -8,11 +8,11 @@ bash lab/replication/run.sh
 
 The script generates a disposable TLS CA and PostgreSQL server certificate, then starts a PostgreSQL 17 +
 DocumentDB primary and two physical streaming standbys.
-ParrotDB connections to PostgreSQL require `sslmode=verify-full` against that CA.
+AckWeaveDB connections to PostgreSQL require `sslmode=verify-full` against that CA.
 The test starts the embedded API with its secure-transport guard and checks that its verified TLS MongoDB listener
 rejects an anonymous data request and accepts the same request after SCRAM authentication.
 The lab uses random loopback ports and throwaway credentials, and removes its containers and volumes on exit.
-The Go test starts one embedded ParrotDB server and uses a MongoDB driver to create collections with
+The Go test starts one embedded AckWeaveDB server and uses a MongoDB driver to create collections with
 different durability policies:
 
 | Collection policy      | PostgreSQL setting                | Acknowledgment rule                                                                           |
@@ -24,7 +24,7 @@ For example, `db.RunCommand(ctx, bson.D{{"create", "orders"}, {"durability", "qu
 collection with remote-apply acknowledgments.
 The first such collection creates `public.parrotdb_collection_durability` in PostgreSQL;
 the configured PostgreSQL role needs permission to create a table in `public`.
-Other ParrotDB instances sharing the PostgreSQL database need permission to read and update this table.
+Other AckWeaveDB instances sharing the PostgreSQL database need permission to read and update this table.
 The metadata follows collection rename and is removed on
 collection or database drop in the same PostgreSQL transaction as the namespace change.
 The lab forces policy writes to fail and checks that the namespace changes roll back too.
@@ -65,7 +65,7 @@ The test reports elapsed time from restore preparation through verified reads; i
 It then restarts the original lab cluster so the benchmark can run.
 In the local drill, the encrypted repository and restore key are on the same Docker host and are deleted when the lab exits.
 
-The [off-host recovery workflow](https://github.com/ganti324/ParrotDB/actions/workflows/parrotdb-recovery.yml)
+The [off-host recovery workflow](https://github.com/ganti324/AckWeaveDB/actions/workflows/ackweavedb-recovery.yml)
 repeats the drill across two ephemeral runners.
 The restore runner generates the private key and shares only the public certificate.
 The backup runner sends the encrypted base backup and WAL through a one-day Actions artifact.
@@ -83,7 +83,7 @@ See the PostgreSQL documentation for
 [`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html),
 and [continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html).
 
-The hosted lab also rehearses replacing and rolling back the ParrotDB binary from baseline `8c9be724` without
+The hosted lab also rehearses replacing and rolling back the AckWeaveDB binary from baseline `8c9be724` without
 changing the PostgreSQL or DocumentDB versions.
 To run it locally, set `PARROTDB_LAB_BASELINE` and `PARROTDB_LAB_CANDIDATE` to the
 absolute paths of two standalone binaries built from the revisions being tested, then run the same lab script.
@@ -131,6 +131,6 @@ This uses [PostgreSQL synchronous replication](https://www.postgresql.org/docs/1
 already available underneath FerretDB.
 The mapping of MongoDB `w: "majority"` to PostgreSQL remote
 apply depends on the operator configuring synchronous standbys to match the desired failure model;
-ParrotDB does not model MongoDB voting members.
+AckWeaveDB does not model MongoDB voting members.
 It does not apply policies to aggregation `$out`/`$merge`
 stages or provide automatic primary failover, sharding, or a custom consensus/transaction protocol.

@@ -57,7 +57,7 @@ trap 'exit 143' TERM
 mkdir -m 700 "$PARROTDB_LAB_CERT_DIR" "$PARROTDB_LAB_RESTORE_KEY_DIR"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -keyout "$work_dir/ca.key" -out "$PARROTDB_LAB_CERT_DIR/ca.crt" \
-  -subj '/CN=ParrotDB replication lab CA'
+  -subj '/CN=AckWeaveDB replication lab CA'
 openssl req -newkey rsa:2048 -nodes \
   -keyout "$PARROTDB_LAB_CERT_DIR/server.key" -out "$work_dir/server.csr" \
   -subj '/CN=127.0.0.1'
@@ -77,7 +77,7 @@ case "$mode" in
   ""|--backend-upgrade)
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
       -keyout "$PARROTDB_LAB_RESTORE_KEY_DIR/backup.key" -out "$PARROTDB_LAB_CERT_DIR/backup.crt" \
-      -subj '/CN=ParrotDB replication lab backup recipient'
+      -subj '/CN=AckWeaveDB replication lab backup recipient'
     ;;
 esac
 

@@ -203,8 +203,8 @@ jobs:
           git diff --exit-code
 
   parrotdb:
-    name: Build ParrotDB Linux (${{ matrix.arch }})
-    if: github.repository == 'ganti324/ParrotDB' && github.event_name == 'push'
+    name: Build AckWeaveDB Linux (${{ matrix.arch }})
+    if: github.repository == 'ganti324/AckWeaveDB' && github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
 
@@ -243,7 +243,7 @@ jobs:
           test "$(go env GOARCH)" = "$EXPECTED_ARCH"
           go generate ./build/version
           printf 'bin\n' > build/version/package.txt
-          name="parrotdb-linux-$EXPECTED_ARCH"
+          name="ackweavedb-linux-$EXPECTED_ARCH"
           mkdir artifacts
           go build -buildvcs=true -trimpath -o "artifacts/$name" ./cmd/ferretdb
           "artifacts/$name" --version | grep -Fx "commit: $GITHUB_SHA"
@@ -259,12 +259,12 @@ jobs:
       - name: Attest the binary
         uses: actions/attest-build-provenance@v3
         with:
-          subject-path: artifacts/parrotdb-linux-${{ matrix.arch }}
+          subject-path: artifacts/ackweavedb-linux-${{ matrix.arch }}
 
       - name: Upload binary archive
         uses: actions/upload-artifact@v6
         with:
-          name: parrotdb-linux-${{ matrix.arch }}
-          path: artifacts/parrotdb-linux-${{ matrix.arch }}.tar.gz
+          name: ackweavedb-linux-${{ matrix.arch }}
+          path: artifacts/ackweavedb-linux-${{ matrix.arch }}.tar.gz
           retention-days: 14
           if-no-files-found: error
