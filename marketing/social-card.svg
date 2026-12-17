@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#13294b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <g stroke="url(#accent)" stroke-width="3" fill="none" opacity="0.5">
+    <path d="M880 350 C 980 420, 1080 460, 1200 400"/>
+    <path d="M880 420 C 980 490, 1080 520, 1200 470"/>
+    <path d="M880 480 C 980 410, 1080 340, 1200 340"/>
+  </g>
+  <text x="80" y="150" font-family="Helvetica, Arial, sans-serif" font-size="88" font-weight="700" fill="#ffffff">Ack<tspan fill="#22d3ee">Weave</tspan>DB</text>
+  <text x="80" y="225" font-family="Helvetica, Arial, sans-serif" font-size="40" fill="#e2e8f0">Durability per collection, not per cluster.</text>
+  <text x="80" y="285" font-family="Helvetica, Arial, sans-serif" font-size="26" fill="#94a3b8">MongoDB-wire-compatible documents on PostgreSQL + DocumentDB</text>
+  <g font-family="Menlo, Consolas, monospace" font-size="26">
+    <rect x="80" y="330" width="760" height="150" rx="14" fill="#0f172a" stroke="#334155"/>
+    <text x="110" y="390" fill="#e2e8f0">create: "events", durability: <tspan fill="#22d3ee">"local"</tspan></text>
+    <text x="110" y="440" fill="#e2e8f0">create: "orders", durability: <tspan fill="#a78bfa">"quorum"</tspan></text>
+  </g>
+  <g font-family="Helvetica, Arial, sans-serif" font-size="22" fill="#cbd5e1">
+    <text x="80" y="540">Open source · Apache 2.0 · Experimental preview</text>
+    <text x="80" y="585" fill="#22d3ee">github.com/ganti324/AckWeaveDB</text>
+  </g>
+</svg>

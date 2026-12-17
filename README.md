@@ -43,7 +43,7 @@ It uses `local` because it has no standby; `quorum` requires PostgreSQL synchron
 
 ## What is different
 
-`durability` is a AckWeaveDB extension, not a MongoDB option.
+`durability` is an AckWeaveDB extension, not a MongoDB option.
 `local` acknowledges after the primary flushes its WAL; `quorum` uses PostgreSQL
 `synchronous_commit=remote_apply` and waits for PostgreSQL's configured synchronous standby policy.
 The first collection using this option creates a metadata table in PostgreSQL's `public` schema,

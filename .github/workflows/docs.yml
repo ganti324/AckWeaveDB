@@ -50,6 +50,7 @@ jobs:
             README.md
             lab/failover/README.md
             lab/replication/README.md
+            marketing/*.md
             website/docs/configuration/observability.md
             website/docs/security/authentication.md
             website/docs/security/tls-connections.md
