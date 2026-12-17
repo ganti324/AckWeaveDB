@@ -336,10 +336,10 @@ func TestOpenAPI(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-		assert.Equal(t, "53813", resp.Header.Get("Content-Length"))
 
 		body, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
+		assert.Equal(t, int64(len(body)), resp.ContentLength)
 
 		var spec map[string]any
 		err = json.Unmarshal(body, &spec)

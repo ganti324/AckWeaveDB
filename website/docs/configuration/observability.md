@@ -128,3 +128,28 @@ The response body is always empty, but additional information may be present in 
   It checks that the MongoDB protocol client connection can be established by sending the `ping` command to FerretDB.
   That ensures that the PostgreSQL connection can be established and DocumentDB is installed correctly.
   An error response or timeout indicates a problem with the PostgreSQL or DocumentDB configuration.
+
+### Monitor ParrotDB durability separately
+
+A successful readiness probe does not mean quorum writes can complete or that archived data can be restored.
+On the PostgreSQL primary, use a dedicated monitoring login with `pg_monitor` to check the synchronous standbys
+and identify ParrotDB requests waiting for replication:
+
+```sql
+SELECT application_name, state, sync_state, replay_lsn
+FROM pg_stat_replication;
+
+SELECT count(*) AS pending_sync_writes, max(now() - query_start) AS oldest_sync_wait
+FROM pg_stat_activity
+WHERE application_name = 'FerretDB' AND wait_event = 'SyncRep';
+```
+
+Alert when fewer synchronous standbys are streaming than the configured policy requires,
+or when replication waits exceed the application's write latency target.
+Use a separate canary collection to verify `writeConcern: { w: "majority" }` through the same endpoint as the application.
+Do not treat a timeout as proof of rollback or retry a timed-out write without an application-level deduplication key.
+
+For archive health, monitor `pg_stat_archiver` for new failures and compare the age of the last archived WAL
+with the recovery point target when the primary is generating WAL.
+Also alert on missed backup schedules and rehearse recovery from the actual off-host repository.
+A healthy archive counter alone does not prove that the backup, WAL, and recovery key are available.
