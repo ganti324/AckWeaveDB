@@ -1,0 +1,101 @@
+name: ParrotDB off-host recovery
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/parrotdb-recovery.yml'
+      - 'lab/replication/**'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+  RECOVERY_CERT: recovery-recipient-${{ github.run_attempt }}
+  RECOVERY_ARCHIVE: recovery-archive-${{ github.run_attempt }}
+
+jobs:
+  backup:
+    name: Encrypt backup and WAL on source host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch restore host's public certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 300s bash -ec 'until gh run download "$GITHUB_RUN_ID" --name "$RECOVERY_CERT" \
+            --dir "$RUNNER_TEMP/recipient"; do sleep 5; done'
+
+      - name: Export encrypted backup and WAL
+        run: |
+          bash lab/replication/run.sh --export-recovery \
+            "$RUNNER_TEMP/recipient/backup.crt" "$RUNNER_TEMP/recovery.tar"
+
+      - name: Store encrypted backup and WAL off-host
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.RECOVERY_ARCHIVE }}
+          path: ${{ runner.temp }}/recovery.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  restore:
+    name: Restore and verify on independent host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Generate the recovery key on this runner only
+        run: |
+          umask 077
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$RUNNER_TEMP/backup.key" -out "$RUNNER_TEMP/backup.crt" \
+            -subj '/CN=ParrotDB off-host lab backup recipient'
+
+      - name: Share only the public certificate
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.RECOVERY_CERT }}
+          path: ${{ runner.temp }}/backup.crt
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch only the encrypted repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 600s bash -ec 'until gh run download "$GITHUB_RUN_ID" --name "$RECOVERY_ARCHIVE" \
+            --dir "$RUNNER_TEMP/encrypted"; do sleep 5; done'
+
+      - name: Restore on the fresh backend and verify target
+        run: |
+          bash lab/replication/run.sh --restore-recovery \
+            "$RUNNER_TEMP/backup.key" "$RUNNER_TEMP/encrypted/recovery.tar"
+
+      - name: Remove the disposable private key
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/backup.key"

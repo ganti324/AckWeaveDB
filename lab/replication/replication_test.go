@@ -473,12 +473,74 @@ func testPointInTimeRecovery(
 ) {
 	t.Helper()
 
-	composeArgs := []string{
-		"compose", "--project-name", project,
-		"--file", filepath.Join(root, "lab", "replication", "compose.yml"),
+	createRecoveryArchive(t, ctx, primary, db.Collection("default_writes"), project, root)
+	recoveryStarted := time.Now()
+
+	require.NoError(t, primary.Close(ctx))
+	compose(t, ctx, project, root, "stop", "primary", "replica-a", "replica-b")
+	compose(t, ctx, project, root, "up", "--wait", "restored")
+
+	addr, err := exec.CommandContext(ctx, "docker", "compose", "--project-name", project,
+		"--file", filepath.Join(root, "lab", "replication", "compose.yml"), "port", "restored", "5432",
+	).Output()
+	require.NoError(t, err)
+	restoredURL, err := url.Parse(primaryURL)
+	require.NoError(t, err)
+	restoredURL.Host = string(bytes.TrimSpace(addr))
+
+	restoredPG := connect(t, ctx, restoredURL.String())
+	verifyRecoveredDatabase(t, ctx, restoredPG, restoredURL.String())
+	t.Logf("local recovery completed in %s (restore preparation through verified reads); "+
+		"replayed the post-backup write and excluded the later deletion and insert", time.Since(recoveryStarted))
+
+	require.NoError(t, restoredPG.Close(ctx))
+	compose(t, ctx, project, root, "stop", "restored")
+	compose(t, ctx, project, root, "rm", "--force", "restored")
+	compose(t, ctx, project, root, "up", "--wait", "primary", "replica-a", "replica-b")
+}
+
+func TestRecoveryArchiveHandoff(t *testing.T) {
+	stage := os.Getenv("PARROTDB_LAB_RECOVERY_STAGE")
+	if stage == "" {
+		t.Skip("run the replication lab's export or restore mode")
 	}
 
-	backupArgs := append(slices.Clone(composeArgs), "exec", "-T", "primary", "bash", "-ec", `
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	dsn := os.Getenv("PARROTDB_LAB_PRIMARY")
+	pg := connect(t, ctx, dsn)
+	requireTLS(t, ctx, pg)
+
+	switch stage {
+	case "export":
+		project := os.Getenv("PARROTDB_LAB_PROJECT")
+		root := os.Getenv("PARROTDB_LAB_ROOT")
+
+		require.NotEmpty(t, project)
+		require.NotEmpty(t, root)
+
+		db := mongoClient(t, dsn).Database("parrotdb_lab")
+		collection := db.Collection("default_writes")
+		insert(t, ctx, collection, "before-policy-table")
+		create := rawBSON(t, wirebson.MustDocument("create", "local_writes", "durability", "local"))
+		require.NoError(t, db.RunCommand(ctx, create).Err())
+		createRecoveryArchive(t, ctx, pg, collection, project, root)
+	case "restore":
+		verifyRecoveredDatabase(t, ctx, pg, dsn)
+		t.Log("fresh backend replayed the post-backup write and excluded the later deletion and insert")
+	default:
+		t.Fatalf("unknown recovery stage %q", stage)
+	}
+}
+
+// createRecoveryArchive creates a verified encrypted base backup and archives a WAL recovery target.
+func createRecoveryArchive(
+	t *testing.T, ctx context.Context, primary *pgx.Conn, collection *mongo.Collection, project, root string,
+) {
+	t.Helper()
+
+	compose(t, ctx, project, root, "exec", "-T", "primary", "bash", "-ec", `
 		gosu postgres test -r /tmp/parrotdb-tls/backup.crt || {
 			echo "PostgreSQL cannot read the public backup recipient certificate" >&2
 			exit 1
@@ -495,10 +557,7 @@ func testPointInTimeRecovery(
 		fi
 	`,
 	)
-	output, err := exec.CommandContext(ctx, "docker", backupArgs...).CombinedOutput()
-	require.NoError(t, err, "physical backup, verification, or encryption failed: %s", output)
 
-	collection := db.Collection("default_writes")
 	insert(t, ctx, collection, "after-base-backup")
 
 	var restoreSegment string
@@ -515,47 +574,33 @@ func testPointInTimeRecovery(
 	require.NoError(t, err)
 	t.Logf("waiting for encrypted restore-point WAL segment %s", restoreSegment)
 	waitFor(t, ctx, primary, "SELECT (pg_stat_file('/archive/wal/' || $1 || '.der', true)).size > 0 IS TRUE", restoreSegment)
+}
 
-	recoveryStarted := time.Now()
+// verifyRecoveredDatabase checks durability metadata and reads on the replayed timeline.
+func verifyRecoveredDatabase(t *testing.T, ctx context.Context, restoredPG *pgx.Conn, restoredURL string) {
+	t.Helper()
 
-	require.NoError(t, primary.Close(ctx))
-	compose(t, ctx, project, root, "stop", "primary", "replica-a", "replica-b")
-	compose(t, ctx, project, root, "up", "--wait", "restored")
-
-	portArgs := append(slices.Clone(composeArgs), "port", "restored", "5432")
-	addr, err := exec.CommandContext(ctx, "docker", portArgs...).Output()
-	require.NoError(t, err)
-	restoredURL, err := url.Parse(primaryURL)
-	require.NoError(t, err)
-	restoredURL.Host = string(bytes.TrimSpace(addr))
-
-	restoredPG := connect(t, ctx, restoredURL.String())
 	requireTLS(t, ctx, restoredPG)
 	waitFor(t, ctx, restoredPG, "SELECT NOT pg_is_in_recovery()")
 
 	var durability string
-	require.NoError(t, restoredPG.QueryRow(ctx, `
+	require.NoError(t, restoredPG.QueryRow(
+		ctx, `
 		SELECT durability FROM public.parrotdb_collection_durability
 		WHERE database_name = 'parrotdb_lab' AND collection_name = 'local_writes'
-	`).Scan(&durability))
+		`,
+	).Scan(&durability))
 	require.Equal(t, "local", durability)
 
-	restoredClient := mongoClient(t, restoredURL.String())
-	restored := restoredClient.Database(db.Name()).Collection(collection.Name())
+	restoredClient := mongoClient(t, restoredURL)
+	restored := restoredClient.Database("parrotdb_lab").Collection("default_writes")
 
 	for _, phase := range []string{"before-policy-table", "after-base-backup"} {
 		require.NoError(t, restored.FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", phase))).Err(), "%s", phase)
 	}
 
-	require.ErrorIs(t, restored.FindOne(ctx,
-		rawBSON(t, wirebson.MustDocument("phase", "after-restore-point"))).Err(), mongo.ErrNoDocuments)
-	t.Logf("local recovery completed in %s (restore preparation through verified reads); "+
-		"replayed the post-backup write and excluded the later deletion and insert", time.Since(recoveryStarted))
-
-	require.NoError(t, restoredPG.Close(ctx))
-	compose(t, ctx, project, root, "stop", "restored")
-	compose(t, ctx, project, root, "rm", "--force", "restored")
-	compose(t, ctx, project, root, "up", "--wait", "primary", "replica-a", "replica-b")
+	filter := rawBSON(t, wirebson.MustDocument("phase", "after-restore-point"))
+	require.ErrorIs(t, restored.FindOne(ctx, filter).Err(), mongo.ErrNoDocuments)
 }
 
 func BenchmarkWritePolicies(b *testing.B) {

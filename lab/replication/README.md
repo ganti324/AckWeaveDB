@@ -58,11 +58,21 @@ It verifies that the document written after the backup is recovered, the later i
 and the collection durability metadata is preserved.
 The test reports elapsed time from restore preparation through verified reads; it excludes backup creation and WAL archival.
 It then restarts the original lab cluster so the benchmark can run.
-This validates a local recovery path only: the encrypted repository and restore key are on the same Docker host
-and are deleted when the lab exits. The lab scripts are not a production backup tool.
-Production deployments need independently protected, encrypted off-host storage for both backups
-and WAL, retention and access controls, and alerts for stalled archiving.
-Measure recovery point and recovery time objectives by rehearsing restores on separate infrastructure.
+In the local drill, the encrypted repository and restore key are on the same Docker host and are deleted when the lab exits.
+
+The [off-host recovery workflow](https://github.com/ganti324/ParrotDB/actions/workflows/parrotdb-recovery.yml)
+repeats the drill across two ephemeral runners.
+The restore runner generates the private key and shares only the public certificate.
+The backup runner sends the encrypted base backup and WAL through a one-day Actions artifact.
+The restore runner starts with fresh volumes and a new TLS certificate, rotates the restored lab password,
+and verifies the named recovery point.
+It reports restore time starting at archive import, excluding backup and artifact transfer.
+Rerun all jobs together when retrying the workflow, since each attempt exchanges its own certificate and archive.
+
+The lab scripts are not a production backup tool.
+Actions artifacts are for synthetic lab data only and are not a production repository or retention control.
+For a real deployment, measure recovery point and recovery time against explicit objectives using representative data,
+independently protected encrypted off-host storage, separately managed keys, and alerts for stalled archiving.
 See the PostgreSQL documentation for
 [`pg_basebackup`](https://www.postgresql.org/docs/17/app-pgbasebackup.html) and
 [`pg_verifybackup`](https://www.postgresql.org/docs/17/app-pgverifybackup.html),

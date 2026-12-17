@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${1:-}" in
-  ""|--backend-upgrade) ;;
-  *) printf 'Usage: %s [--backend-upgrade]\n' "$0" >&2; exit 2 ;;
+usage() {
+  printf 'Usage: %s [--backend-upgrade | --export-recovery /cert.pem /archive.tar | --restore-recovery /key.pem /archive.tar]\n' "$0" >&2
+  exit 2
+}
+
+mode=${1:-}
+case "$mode" in
+  ""|--backend-upgrade) [ "$#" -le 1 ] || usage ;;
+  --export-recovery|--restore-recovery)
+    [ "$#" -eq 3 ] || usage
+    [[ "$2" = /* && "$3" = /* ]] || usage
+    ;;
+  *) usage ;;
 esac
-backend_upgrade=${1:-}
 
 cd "$(dirname "$0")/../.."
 export PARROTDB_LAB_PASSWORD
@@ -27,7 +36,7 @@ cleanup() {
     "${compose[@]}" --profile backup-restore ps --all >&2 || true
     "${compose[@]}" --profile backup-restore logs --tail 100 >&2 || true
   fi
-  if [ -n "$backend_upgrade" ]; then
+  if [ "$mode" = --backend-upgrade ]; then
     if [ "$result" -ne 0 ]; then
       "${rollback[@]}" logs --tail 100 >&2 || true
     fi
@@ -54,9 +63,19 @@ openssl x509 -req -days 1 -in "$work_dir/server.csr" \
   -CA "$PARROTDB_LAB_CERT_DIR/ca.crt" -CAkey "$work_dir/ca.key" \
   -CAserial "$work_dir/ca.srl" -CAcreateserial -extfile "$work_dir/server.ext" \
   -out "$PARROTDB_LAB_CERT_DIR/server.crt"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
-  -keyout "$PARROTDB_LAB_RESTORE_KEY_DIR/backup.key" -out "$PARROTDB_LAB_CERT_DIR/backup.crt" \
-  -subj '/CN=ParrotDB replication lab backup recipient'
+case "$mode" in
+  --export-recovery)
+    cp "$2" "$PARROTDB_LAB_CERT_DIR/backup.crt"
+    ;;
+  --restore-recovery)
+    install -m 600 "$2" "$PARROTDB_LAB_RESTORE_KEY_DIR/backup.key"
+    ;;
+  ""|--backend-upgrade)
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+      -keyout "$PARROTDB_LAB_RESTORE_KEY_DIR/backup.key" -out "$PARROTDB_LAB_CERT_DIR/backup.crt" \
+      -subj '/CN=ParrotDB replication lab backup recipient'
+    ;;
+esac
 
 postgres_url() {
   local addr service=$1
@@ -74,7 +93,7 @@ test_backend_stage() {
     go test -buildvcs=false -run '^TestBackendUpgradeRollback$' -count=1 -timeout=40s -v ./lab/replication
 }
 
-if [ "$backend_upgrade" = --backend-upgrade ]; then
+if [ "$mode" = --backend-upgrade ]; then
   previous_image=ghcr.io/ferretdb/postgres-documentdb:17-0.106.0-ferretdb-2.5.0@sha256:4a2364db8c91fd82855a4eab326202e247aa9ed6a6e8a85c76c1693a5a9ab408
   export PARROTDB_LAB_POSTGRES_IMAGE=$previous_image
   "${compose[@]}" up --wait --wait-timeout 90 primary
@@ -102,8 +121,42 @@ if [ "$backend_upgrade" = --backend-upgrade ]; then
   exit
 fi
 
-"${compose[@]}" up --wait --wait-timeout 90
 export PARROTDB_LAB_PRIMARY
+if [ "$mode" = --export-recovery ]; then
+  "${compose[@]}" up --wait --wait-timeout 90 primary
+  PARROTDB_LAB_PRIMARY=$(postgres_url primary "${compose[@]}")
+  PARROTDB_LAB_RECOVERY_STAGE=export \
+    go test -buildvcs=false -run '^TestRecoveryArchiveHandoff$' -count=1 -timeout=60s -v ./lab/replication
+  "${compose[@]}" stop primary
+  (
+    set -o noclobber
+    "${compose[@]}" run --rm --no-deps -T --entrypoint bash primary -euc '
+      cd /archive
+      exec tar -cf - basebackup.der wal/*.der
+    ' > "$3"
+  )
+  exit
+fi
+
+if [ "$mode" = --restore-recovery ]; then
+  restore_start=$SECONDS
+  "${compose[@]}" run --rm --no-deps -T --entrypoint tar primary -C /archive -xf - < "$3"
+  "${compose[@]}" up --wait --wait-timeout 90 restored
+  "${compose[@]}" exec -T restored timeout 60s bash -euc '
+    until [ "$(psql -XAt -U lab -d postgres -c "SELECT pg_is_in_recovery()")" = f ]; do sleep 1; done
+  '
+  "${compose[@]}" exec -T restored psql -X -v ON_ERROR_STOP=1 -U lab -d postgres <<'SQL'
+\getenv lab_password POSTGRES_PASSWORD
+ALTER ROLE lab PASSWORD :'lab_password';
+SQL
+  PARROTDB_LAB_PRIMARY=$(postgres_url restored "${compose[@]}")
+  PARROTDB_LAB_RECOVERY_STAGE=restore \
+    go test -buildvcs=false -run '^TestRecoveryArchiveHandoff$' -count=1 -timeout=60s -v ./lab/replication
+  printf 'Restore completed in %ss (archive import through verified reads)\n' "$((SECONDS - restore_start))"
+  exit
+fi
+
+"${compose[@]}" up --wait --wait-timeout 90
 PARROTDB_LAB_PRIMARY=$(postgres_url primary "${compose[@]}")
 go test -buildvcs=false -run '^TestWriteAcknowledgments$' -count=1 -timeout=90s -v ./lab/replication
 PARROTDB_LAB_PRIMARY=$(postgres_url primary "${compose[@]}")
