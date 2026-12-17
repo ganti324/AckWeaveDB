@@ -75,6 +75,30 @@ It writes using the baseline, reads that write and adds another using the candid
 both writes are readable and a new write succeeds. All three stages check that the quorum collection policy survives.
 This is a binary-only rehearsal, not proof that PostgreSQL or DocumentDB can be downgraded in place.
 
+## Backend upgrade and rollback
+
+Run the backend rehearsal separately:
+
+```sh
+bash lab/replication/run.sh --backend-upgrade
+```
+
+The rehearsal moves the same data volume from PostgreSQL 17.5 with DocumentDB 0.106 to
+PostgreSQL 17.6 with DocumentDB 0.107.
+It updates `documentdb_core` and `documentdb` together and verifies the installed versions,
+an existing document, enforcement of a unique index, the collection durability policy, and a new write.
+To roll back, it starts the original image with a **fresh** volume populated from the pre-upgrade snapshot.
+The restored backend accepts writes, but it does not contain writes acknowledged after the snapshot.
+Do not point the old image at the upgraded volume.
+
+These are historical image versions pinned to reproduce this specific migration, not recommended
+production versions.
+This lab uses a clean-shutdown snapshot of a disposable single primary on one Docker host.
+It does not validate PostgreSQL major upgrades, rolling upgrades of a live cluster, or recovery of
+post-upgrade writes.
+
+## Durability trade-offs
+
 The trade-off is availability versus the guarantee at acknowledgment time. A local acknowledgment
 does not guarantee that the write survived on a standby if the primary is lost. A quorum write can
 wait if neither standby can apply it; a client timeout does not establish that the write rolled back.

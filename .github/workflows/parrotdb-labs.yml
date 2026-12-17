@@ -46,3 +46,6 @@ jobs:
 
       - name: Run failover lab
         run: bash lab/failover/run.sh
+
+      - name: Rehearse backend upgrade and snapshot restore
+        run: bash lab/replication/run.sh --backend-upgrade

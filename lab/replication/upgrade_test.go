@@ -29,10 +29,101 @@ import (
 	"time"
 
 	"github.com/FerretDB/wire/wirebson"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
+
+func TestBackendUpgradeRollback(t *testing.T) {
+	stage := os.Getenv("PARROTDB_LAB_BACKEND_STAGE")
+	switch stage {
+	case "":
+		t.Skip("run bash lab/replication/run.sh --backend-upgrade to start the backend upgrade drill")
+	case "before", "upgraded", "restored":
+	default:
+		t.Fatalf("unknown backend upgrade stage %q", stage)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	const database = "parrotdb_backend_upgrade"
+	const collection = "orders"
+	const previousVersion = "0.106-0"
+	const targetVersion = "0.107-0"
+
+	dsn := os.Getenv("PARROTDB_LAB_PRIMARY")
+	pg := connect(t, ctx, dsn)
+	requireTLS(t, ctx, pg)
+	var pgVersion string
+	require.NoError(t, pg.QueryRow(ctx, "SHOW server_version").Scan(&pgVersion))
+
+	if stage == "upgraded" {
+		require.Regexp(t, `^17\.6\b`, pgVersion)
+	} else {
+		require.Regexp(t, `^17\.5\b`, pgVersion)
+	}
+
+	requireDocumentDBVersion(t, ctx, pg, previousVersion)
+
+	if stage == "upgraded" {
+		_, err := pg.Exec(ctx, `
+			BEGIN;
+			ALTER EXTENSION documentdb_core UPDATE TO '0.107-0';
+			ALTER EXTENSION documentdb UPDATE TO '0.107-0';
+			COMMIT;
+		`)
+		require.NoError(t, err)
+		requireDocumentDBVersion(t, ctx, pg, targetVersion)
+	}
+
+	db := mongoClient(t, dsn).Database(database)
+	coll := db.Collection(collection)
+
+	if stage == "before" {
+		create := rawBSON(t, wirebson.MustDocument("create", collection, "durability", "local"))
+		require.NoError(t, db.RunCommand(ctx, create).Err())
+		_, err := coll.Indexes().CreateOne(ctx, mongo.IndexModel{
+			Keys:    rawBSON(t, wirebson.MustDocument("phase", int32(1))),
+			Options: options.Index().SetUnique(true),
+		})
+		require.NoError(t, err)
+	} else {
+		before := rawBSON(t, wirebson.MustDocument("phase", "before"))
+		require.NoError(t, coll.FindOne(ctx, before).Err())
+		_, err := coll.InsertOne(ctx, before)
+		require.True(t, mongo.IsDuplicateKeyError(err), "restored index did not enforce uniqueness: %v", err)
+
+		if stage == "restored" {
+			err = coll.FindOne(ctx, rawBSON(t, wirebson.MustDocument("phase", "upgraded"))).Err()
+			require.ErrorIs(t, err, mongo.ErrNoDocuments, "snapshot must not contain post-upgrade writes")
+		}
+	}
+
+	var policy string
+	require.NoError(t, pg.QueryRow(
+		ctx, `
+		SELECT durability FROM public.parrotdb_collection_durability
+		WHERE database_name = $1 AND collection_name = $2
+	`, database, collection,
+	).Scan(&policy))
+	require.Equal(t, "local", policy)
+	insert(t, ctx, coll, stage)
+	t.Logf("%s: verified data, unique index and local durability on PostgreSQL %s", stage, pgVersion)
+}
+
+func requireDocumentDBVersion(t *testing.T, ctx context.Context, pg *pgx.Conn, expected string) {
+	t.Helper()
+
+	rows, err := pg.Query(ctx, `
+		SELECT extversion FROM pg_extension WHERE extname IN ('documentdb_core', 'documentdb')
+	`)
+	require.NoError(t, err)
+	versions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.Equal(t, []string{expected, expected}, versions, "both DocumentDB extensions must match")
+}
 
 func TestBinaryUpgradeRollback(t *testing.T) {
 	baseline := os.Getenv("PARROTDB_LAB_BASELINE")
