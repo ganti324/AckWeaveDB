@@ -1,12 +1,47 @@
 # ParrotDB
 
-ParrotDB is an experimental FerretDB fork exploring per-collection durability trade-offs; it is not
-production-ready.
-Collections can opt into primary-local or PostgreSQL synchronous-replica acknowledgments:
+ParrotDB is an **experimental MongoDB-wire-compatible database** built from [FerretDB](#ferretdb-upstream-context)
+and PostgreSQL with the DocumentDB extension.
+Its differentiator is an opt-in **per-collection write-durability policy**: choose primary-local acknowledgment
+or wait for PostgreSQL's configured synchronous replicas to apply the write.
+ParrotDB is a research preview, not production-ready.
 
-```javascript
-db.runCommand({ create: 'orders', durability: 'quorum' })
+## Quickstart
+
+This local development setup runs PostgreSQL/DocumentDB separately from ParrotDB.
+You need Docker, Go (see [`go.mod`](go.mod) for the required version), and [MongoDB Shell](https://www.mongodb.com/docs/mongodb-shell/).
+
+Start a disposable PostgreSQL/DocumentDB backend:
+
+```sh
+docker run --rm --name parrotdb-postgres \
+  -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=parrot \
+  -e POSTGRES_PASSWORD=parrot-dev-password \
+  -e POSTGRES_DB=postgres \
+  ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0
 ```
+
+In another terminal, build and run ParrotDB from this repository:
+
+```sh
+go build -o ./bin/parrotdb ./cmd/ferretdb
+./bin/parrotdb \
+  --listen-addr=127.0.0.1:27017 \
+  --postgresql-url='postgres://parrot:parrot-dev-password@127.0.0.1:5432/postgres'
+```
+
+Connect with `mongosh` and try a collection using primary-local durability:
+
+```sh
+mongosh 'mongodb://parrot:parrot-dev-password@127.0.0.1:27017/' --eval \
+  'db.runCommand({create: "orders", durability: "local"}); db.orders.insertOne({_id: 1, status: "ready"}); db.orders.findOne({_id: 1})'
+```
+
+This is a disposable local demo, not a secure deployment configuration.
+It uses `local` because it has no standby; `quorum` requires PostgreSQL synchronous standbys.
+
+## What is different
 
 `durability` is a ParrotDB extension, not a MongoDB option.
 `local` acknowledges after the primary flushes its WAL; `quorum` uses PostgreSQL
@@ -30,23 +65,20 @@ Pause application writes to affected namespaces before administrative collection
 Neither policy is applied to aggregation `$out`/`$merge`.
 Automatic primary failover is not built into ParrotDB itself.
 Sharding and a new consensus protocol are not implemented.
-The [replication lab](lab/replication/README.md) covers write durability, benchmarks, and a local
-point-in-time recovery exercise; the separate [failover lab](lab/failover/README.md) demonstrates an
-experimental externally managed Patroni/etcd/HAProxy setup.
+The [replication lab](lab/replication/README.md) covers write durability and recovery experiments;
+the separate [failover lab](lab/failover/README.md) demonstrates an experimental externally managed setup.
 
-For deployment experiments, see [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
+## Status and security
+
+ParrotDB has no production release.
+Its Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/ParrotDB/actions/workflows/packages.yml),
+not supported production downloads.
+This fork's operator guides cover [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
 [single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
 and [durability monitoring](website/docs/configuration/observability.md#monitor-parrotdb-durability-separately).
-These fork-specific guides are maintained on GitHub, not on the upstream FerretDB documentation site.
+They are maintained in this repository, not on the upstream FerretDB documentation site.
 
-The fork's [Packages workflow](https://github.com/ganti324/ParrotDB/actions/workflows/packages.yml)
-builds experimental Linux binaries for `amd64` and `arm64` from pushes.
-Each archive includes a SHA-256 checksum for the binary.
-After extracting it, verify the checksum with `sha256sum -c <binary>.sha256` and
-the GitHub build attestation with `gh attestation verify <binary> --repo ganti324/ParrotDB`.
-These workflow artifacts are not production releases.
-
-## Upstream: FerretDB
+## FerretDB upstream context
 
 <!-- textlint-disable one-sentence-per-line -->
 
@@ -102,7 +134,7 @@ See our [public roadmap](https://github.com/orgs/FerretDB/projects/2/views/1),
 lists of [known differences and supported commands](https://docs.ferretdb.io/migration/compatibility/),
 and [contributing guidelines](CONTRIBUTING.md).
 
-## Quickstart
+## FerretDB upstream quickstart
 
 Run this command to start FerretDB with PostgreSQL, make sure to update `<username>` and `<password>`:
 
