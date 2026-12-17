@@ -29,6 +29,27 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  parrotdb-backend:
+    name: Scan ParrotDB backend lab image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.repository == 'ganti324/ParrotDB'
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Check for fixable high and critical package vulnerabilities
+        run: |
+          docker build --tag parrotdb-backend-scan - < lab/replication/backend-upgrade.Dockerfile
+          docker image save --output "$RUNNER_TEMP/backend.tar" parrotdb-backend-scan
+          docker build --tag parrotdb-trivy - < build/deps/trivy.Dockerfile
+          docker run --rm -v "$RUNNER_TEMP/backend.tar:/backend.tar:ro" parrotdb-trivy image \
+            --db-repository public.ecr.aws/aquasecurity/trivy-db:2 \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --input /backend.tar
+
   security-scan:
     name: Security scan
     runs-on: ubuntu-24.04

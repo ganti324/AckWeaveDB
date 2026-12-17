@@ -104,7 +104,12 @@ The rehearsal moves the same data volume from PostgreSQL 17.5 with DocumentDB 0.
 PostgreSQL 17.12 with DocumentDB 0.107.
 It builds the target from a digest-pinned DocumentDB image and installs exact PostgreSQL package versions
 from the image's signed APT repository.
-It updates `documentdb_core` and `documentdb` together and verifies the installed versions,
+The target applies Debian package updates without upgrading the DocumentDB dependencies from the PostgreSQL
+APT repository.
+It also rebuilds the container's `gosu` helper with a pinned Go toolchain.
+The [Security workflow](../../.github/workflows/security.yml) checks the target image for fixable high and critical
+package vulnerabilities.
+The rehearsal updates `documentdb_core` and `documentdb` together and verifies the installed versions,
 an existing document, enforcement of a unique index, the collection durability policy, and a new write.
 To roll back, it starts the original image with a **fresh** volume populated from the pre-upgrade snapshot.
 The restored backend accepts writes, but it does not contain writes acknowledged after the snapshot.
