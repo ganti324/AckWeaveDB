@@ -341,16 +341,31 @@ func TestOpenAPI(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(len(body)), resp.ContentLength)
 
-		var spec map[string]any
+		var spec struct {
+			Paths      map[string]json.RawMessage `json:"paths"`
+			Components struct {
+				Schemas map[string]struct {
+					Properties map[string]struct {
+						Nullable bool `json:"nullable"`
+					} `json:"properties"`
+					Required []string `json:"required"`
+				} `json:"schemas"`
+			} `json:"components"`
+			OpenAPI string `json:"openapi"`
+			Info    struct {
+				Title string `json:"title"`
+			} `json:"info"`
+		}
 		err = json.Unmarshal(body, &spec)
 		require.NoError(t, err)
 
-		assert.Equal(t, "3.0.0", spec["openapi"])
-		assert.Contains(t, spec, "info")
-		assert.Contains(t, spec, "paths")
-
-		info := spec["info"].(map[string]any)
-		assert.Equal(t, "FerretDB Data API", info["title"])
+		assert.Equal(t, "3.0.0", spec.OpenAPI)
+		assert.Equal(t, "FerretDB Data API", spec.Info.Title)
+		assert.NotEmpty(t, spec.Paths)
+		findOne, ok := spec.Components.Schemas["FindOneResponseBody"]
+		require.True(t, ok)
+		assert.Contains(t, findOne.Required, "document")
+		assert.True(t, findOne.Properties["document"].Nullable)
 	})
 
 	t.Run("MethodNotAllowed", func(t *testing.T) {
