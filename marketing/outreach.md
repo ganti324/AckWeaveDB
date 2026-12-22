@@ -46,10 +46,11 @@ Before posting, check the current self-promotion rules for that platform and be 
 ## Experimental release readiness
 
 No GitHub Release has been published.
-The latest Go workflow's five YugabyteDB integration shards fail when tablet replicas reach 1,301,
-above YugabyteDB's safe maximum of 1,300.
-Other recent docs, lab, test-script, security, package, and CTS workflows passed, but the Go workflow is not green.
-Do not tag a release until the integration-test capacity failure is resolved or the candidate commit passes the Go workflow.
+The five- and ten-shard YugabyteDB layouts both exceeded the safe tablet-replica maximum of 1,300.
+The current workflow uses 20 YugabyteDB shards.
+Passing docs, lab, test-script, security, package, and CTS workflows does not replace a successful Go workflow
+on the candidate commit.
+Do not tag a release until the candidate commit passes the complete Go workflow.
 Recheck the workflow on the candidate commit before preparing a clearly labeled experimental prerelease;
 that label is not a claim of production readiness.
 
