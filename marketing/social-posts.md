@@ -19,7 +19,8 @@ If you ask for quorum without a synchronous standby, the write fails instead of 
 
 It is a research preview, not production-ready, with no built-in failover or sharding.
 CI runs replication, encrypted PITR, and Patroni failover labs.
-I'd love feedback on whether per-collection durability matches how you split data in real applications.
+Try the [quickstart](https://github.com/ganti324/AckWeaveDB#quickstart), then tell me what worked or broke
+in the [welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
 
 <https://github.com/ganti324/AckWeaveDB>
 

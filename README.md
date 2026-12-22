@@ -72,6 +72,8 @@ the separate [failover lab](lab/failover/README.md) demonstrates an experimental
 
 AckWeaveDB has no production release.
 The [marketing kit](marketing/README.md) includes a one-pager and launch copy.
+Tried the quickstart? Tell us what worked or broke in the
+[pinned welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
 Its Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/AckWeaveDB/actions/workflows/packages.yml),
 not supported production downloads.
 This fork's operator guides cover [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
