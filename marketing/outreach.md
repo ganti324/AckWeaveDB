@@ -22,6 +22,20 @@ Suggested request:
 
 Do not change visibility as a workaround; that can have unexpected consequences.
 
+## User discovery
+
+Before broad promotion, speak with a few MongoDB application engineers and PostgreSQL operators.
+Ask for examples from recent work rather than hypothetical interest in a new database.
+
+- What happened the last time different data in one application needed different write acknowledgments?
+- What do you use today to handle that, and what operational or application cost does it add?
+- Which data loss and write-latency trade-offs matter for that workload?
+- What compatibility, recovery, or operating requirement would block a trial?
+- What evidence would you need before trying this with non-production data?
+
+Record the current workaround and the user's own terminology.
+Do not treat polite interest or a hypothetical "would you use this?" as evidence of demand.
+
 ### Set the repository social preview
 
 The repository API and `gh repo edit` do not expose social-preview image upload.
