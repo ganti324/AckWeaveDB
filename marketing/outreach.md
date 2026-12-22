@@ -46,8 +46,8 @@ Before posting, check the current self-promotion rules for that platform and be 
 ## Experimental release readiness
 
 No GitHub Release has been published.
-The five- and ten-shard YugabyteDB layouts both exceeded the safe tablet-replica maximum of 1,300.
-The current workflow uses 20 YugabyteDB shards.
+The five-, ten-, and twenty-shard YugabyteDB layouts exceeded the safe tablet-replica maximum of 1,300.
+The current workflow uses 40 YugabyteDB shards to reduce per-job table accumulation.
 Passing docs, lab, test-script, security, package, and CTS workflows does not replace a successful Go workflow
 on the candidate commit.
 Do not tag a release until the candidate commit passes the complete Go workflow.
