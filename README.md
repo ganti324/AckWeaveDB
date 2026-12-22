@@ -68,6 +68,7 @@ Sharding and a new consensus protocol are not implemented.
 The [replication lab](lab/replication/README.md) covers write durability and recovery experiments.
 The lab requires Go 1.26.12+, Docker Compose v2, and `openssl`.
 Run `bash lab/replication/run.sh` from the repository root to reproduce it.
+The [write durability design](design/durability.md) explains the acknowledgment contract, failure behavior, and limits.
 The separate [failover lab](lab/failover/README.md) demonstrates an experimental externally managed setup.
 
 ## Status and security
@@ -76,7 +77,7 @@ The separate [failover lab](lab/failover/README.md) demonstrates an experimental
 - The [marketing kit](marketing/README.md) includes a one-pager and launch copy.
 - Share quickstart feedback in the [pinned welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
 - Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/AckWeaveDB/actions/workflows/packages.yml), not supported production downloads.
-- This fork's operator guides for [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
+- AckWeaveDB's operator guides for [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
   [single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
   and [durability monitoring](website/docs/configuration/observability.md#monitor-ackweavedb-durability-separately)
   are maintained in this repository, not on the upstream FerretDB documentation site.

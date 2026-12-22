@@ -1,30 +1,14 @@
 # AckWeaveDB launch follow-through
 
 The GitHub-side announcement is live in [Discussions](https://github.com/ganti324/AckWeaveDB/discussions/1).
-The repository is public, but still marked as a fork.
+The public repository is now independent of the FerretDB fork network.
+GitHub reports it as a standalone repository, the welcome discussion remains pinned, and the repository social preview loads.
+Existing Actions runs are still visible.
 Use the ready-to-post copy in [social-posts.md](social-posts.md) for your own accounts.
-
-## Manual GitHub actions
-
-### Request a fork detachment
-
-GitHub does not expose a supported `gh` or REST command to detach this fork.
-Ask [GitHub Support](https://support.github.com/contact) to detach `ganti324/AckWeaveDB`
-from the `FerretDB/FerretDB` fork network, so it is indexed as an independent repository.
-Ask Support to confirm what happens to stars, issues, actions history, and existing forks before they make the change.
-
-Suggested request:
-
-> Please detach the public repository `ganti324/AckWeaveDB` from the `FerretDB/FerretDB` fork network.
-> It is an independently maintained Apache-2.0 experimental project with its own name, scope, and roadmap.
-> Please confirm whether detaching preserves the repository's history, stars, issues, actions, and redirects,
-> and let me know if you need anything else before proceeding.
-
-Do not change visibility as a workaround; that can have unexpected consequences.
 
 ## User discovery
 
-Before broad promotion, speak with a few MongoDB application engineers and PostgreSQL operators.
+Before broad promotion, invite a few MongoDB application engineers and PostgreSQL operators to short interviews.
 Ask for examples from recent work rather than hypothetical interest in a new database.
 
 - What happened the last time different data in one application needed different write acknowledgments?
@@ -36,17 +20,21 @@ Ask for examples from recent work rather than hypothetical interest in a new dat
 Record the current workaround and the user's own terminology.
 Do not treat polite interest or a hypothetical "would you use this?" as evidence of demand.
 
-### Set the repository social preview
+Ask permission before taking notes that identify someone, and do not record a conversation without separate consent.
+No interviews have been scheduled or conducted.
 
-The repository API and `gh repo edit` do not expose social-preview image upload.
-In GitHub, open **Settings → General → Social preview → Edit**, then upload
-[`social-card.png`](social-card.png) from this folder and save.
+Optional invitation draft:
+
+> I'm researching how teams handle different write-acknowledgment needs across collections.
+> Would you be open to a short 15-minute conversation about your current approach and what evidence you would need
+> before trying an experimental database?
+> This is research, not a sales pitch, and it's completely fine to decline.
 
 ## External launch checklist
 
-Post from your own accounts and follow each site's self-promotion rules.
-The browser session used to prepare this kit was not signed in, and no external account-posting tool is available here,
-so no LinkedIn, Hacker News, Reddit, X, or Bluesky post has been published on your behalf.
+The copy is still draft material.
+No LinkedIn, Hacker News, Reddit, X, or Bluesky post has been published.
+Before posting, check the current self-promotion rules for that platform and be ready to answer questions.
 
 1. LinkedIn: use the LinkedIn post in [social-posts.md](social-posts.md).
 2. Hacker News: use its Show HN title and body; post on a weekday morning US Eastern time and stay available for discussion.
@@ -54,6 +42,16 @@ so no LinkedIn, Hacker News, Reddit, X, or Bluesky post has been published on yo
 4. X or Bluesky: use the four-post thread in [social-posts.md](social-posts.md).
 5. Blog: publish [launch-post.md](launch-post.md) on dev.to or Medium, then share the link.
 6. Answer comments, issues, and discussion replies; do not solicit votes.
+
+## Experimental release readiness
+
+No GitHub Release has been published.
+The latest Go workflow's five YugabyteDB integration shards fail when tablet replicas reach 1,301,
+above YugabyteDB's safe maximum of 1,300.
+Other recent docs, lab, test-script, security, package, and CTS workflows passed, but the Go workflow is not green.
+Do not tag a release until the integration-test capacity failure is resolved or the candidate commit passes the Go workflow.
+Recheck the workflow on the candidate commit before preparing a clearly labeled experimental prerelease;
+that label is not a claim of production readiness.
 
 ## Newsletter pitch
 

@@ -9,7 +9,7 @@ Post at most one platform per day so you can answer questions.
 
 **Text:**
 
-I lead AckWeaveDB, an experimental fork of FerretDB (MongoDB wire protocol on PostgreSQL/DocumentDB).
+I lead AckWeaveDB, an experimental MongoDB-wire-compatible project built from FerretDB on PostgreSQL/DocumentDB.
 I'm testing whether choosing write durability per collection is useful for real workloads.
 
 `create: "events", durability: "local"` acknowledges after the primary WAL flush.
@@ -32,7 +32,7 @@ For a reproducible two-standby durability and recovery demo, see the
 
 **Text:**
 
-AckWeaveDB is an experimental fork of FerretDB.
+AckWeaveDB is an experimental project built from FerretDB.
 You create a collection with `durability: "local"` (ack after primary WAL flush)
 or `durability: "quorum"` (ack after synchronous standbys apply the write).
 Your Mongo driver keeps working, and operations stay plain PostgreSQL replication and backups.

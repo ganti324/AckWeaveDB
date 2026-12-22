@@ -45,7 +45,7 @@ Distributed databases bake in one answer to "when is a write safe?"
 That answer is wrong for somebody: telemetry pays for safety it does not need, and payments risk
 losing data if the default is too loose.
 
-AckWeaveDB is an experimental fork of FerretDB that makes durability a per-collection choice.
+AckWeaveDB is an independent experimental project built from FerretDB that makes durability a per-collection choice.
 Create a collection with `durability: "local"` or `durability: "quorum"`, and every write to it follows
 that contract.
 Individual operations can override it with `writeConcern.w` of `1` or `"majority"`.
