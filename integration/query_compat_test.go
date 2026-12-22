@@ -125,16 +125,19 @@ func testQueryCompatWithProviders(t *testing.T, providers shareddata.Providers, 
 						t = setup.FailsForFerretDB(tt, tc.failsForFerretDB)
 					}
 
-					targetIdx, targetErr := targetCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
-						Keys: bson.D{{"v", 1}},
-					})
-					compatIdx, compatErr := compatCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
-						Keys: bson.D{{"v", 1}},
-					})
+					if !setup.IsYugabyteDB(t) {
+						// YugabyteDB's DocumentDB extension does not support RUM indexes.
+						targetIdx, targetErr := targetCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
+							Keys: bson.D{{"v", 1}},
+						})
+						compatIdx, compatErr := compatCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
+							Keys: bson.D{{"v", 1}},
+						})
 
-					require.NoError(t, targetErr)
-					require.NoError(t, compatErr)
-					require.Equal(t, compatIdx, targetIdx)
+						require.NoError(t, targetErr)
+						require.NoError(t, compatErr)
+						require.Equal(t, compatIdx, targetIdx)
+					}
 
 					targetCursor, targetErr := targetCollection.Find(ctx, filter, opts)
 					compatCursor, compatErr := compatCollection.Find(ctx, filter, opts)
