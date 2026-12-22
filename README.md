@@ -65,24 +65,24 @@ Pause application writes to affected namespaces before administrative collection
 Neither policy is applied to aggregation `$out`/`$merge`.
 Automatic primary failover is not built into AckWeaveDB itself.
 Sharding and a new consensus protocol are not implemented.
-The [replication lab](lab/replication/README.md) covers write durability and recovery experiments;
-the separate [failover lab](lab/failover/README.md) demonstrates an experimental externally managed setup.
+The [replication lab](lab/replication/README.md) covers write durability and recovery experiments.
+The lab requires Go 1.26.12+, Docker Compose v2, and `openssl`.
+Run `bash lab/replication/run.sh` from the repository root to reproduce it.
+The separate [failover lab](lab/failover/README.md) demonstrates an experimental externally managed setup.
 
 ## Status and security
 
-AckWeaveDB has no production release.
-The [marketing kit](marketing/README.md) includes a one-pager and launch copy.
-Tried the quickstart? Tell us what worked or broke in the
-[pinned welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
-Its Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/AckWeaveDB/actions/workflows/packages.yml),
-not supported production downloads.
-This fork's operator guides cover [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
-[single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
-and [durability monitoring](website/docs/configuration/observability.md#monitor-ackweavedb-durability-separately).
-They are maintained in this repository, not on the upstream FerretDB documentation site.
-AckWeaveDB was previously named ParrotDB; old repository URLs redirect.
-PostgreSQL objects such as `parrotdb_collection_durability`, `parrotdb_app_read`, and `parrotdb_app_write`
-keep their names for compatibility with existing deployments.
+- AckWeaveDB has no production release.
+- The [marketing kit](marketing/README.md) includes a one-pager and launch copy.
+- Share quickstart feedback in the [pinned welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
+- Linux builds are [experimental GitHub Actions artifacts](https://github.com/ganti324/AckWeaveDB/actions/workflows/packages.yml), not supported production downloads.
+- This fork's operator guides for [verified TLS](website/docs/security/tls-connections.md#require-verified-tls),
+  [single-database access](website/docs/security/authentication.md#restrict-application-users-to-one-database),
+  and [durability monitoring](website/docs/configuration/observability.md#monitor-ackweavedb-durability-separately)
+  are maintained in this repository, not on the upstream FerretDB documentation site.
+- AckWeaveDB was previously named ParrotDB; old repository URLs redirect.
+- PostgreSQL objects such as `parrotdb_collection_durability`, `parrotdb_app_read`, and `parrotdb_app_write`
+  keep their names for compatibility with existing deployments.
 
 ## FerretDB upstream context
 

@@ -21,6 +21,8 @@ It is a research preview, not production-ready, with no built-in failover or sha
 CI runs replication, encrypted PITR, and Patroni failover labs.
 Try the [quickstart](https://github.com/ganti324/AckWeaveDB#quickstart), then tell me what worked or broke
 in the [welcome discussion](https://github.com/ganti324/AckWeaveDB/discussions/1).
+For a reproducible two-standby durability and recovery demo, see the
+[replication lab](https://github.com/ganti324/AckWeaveDB/tree/main/lab/replication/README.md).
 
 <https://github.com/ganti324/AckWeaveDB>
 
