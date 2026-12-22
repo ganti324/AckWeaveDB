@@ -1,7 +1,7 @@
 # AckWeaveDB
 
-AckWeaveDB is an **experimental MongoDB-wire-compatible database** built from [FerretDB](#ferretdb-upstream-context)
-and PostgreSQL with the DocumentDB extension.
+AckWeaveDB is an **experimental MongoDB-wire-compatible database** led by [@ganti324](https://github.com/ganti324).
+It builds on [FerretDB](#ferretdb-upstream-context) and PostgreSQL with the DocumentDB extension.
 Its differentiator is an opt-in **per-collection write-durability policy**: choose primary-local acknowledgment
 or wait for PostgreSQL's configured synchronous replicas to apply the write.
 AckWeaveDB is a research preview, not production-ready.

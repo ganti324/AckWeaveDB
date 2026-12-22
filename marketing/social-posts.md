@@ -9,8 +9,8 @@ Post at most one platform per day so you can answer questions.
 
 **Text:**
 
-I forked FerretDB (MongoDB wire protocol on PostgreSQL/DocumentDB) to test one idea:
-durability should be chosen per collection, not per cluster.
+I lead AckWeaveDB, an experimental fork of FerretDB (MongoDB wire protocol on PostgreSQL/DocumentDB).
+I'm testing whether choosing write durability per collection is useful for real workloads.
 
 `create: "events", durability: "local"` acknowledges after the primary WAL flush.
 `create: "orders", durability: "quorum"` uses synchronous_commit=remote_apply and waits for synchronous standbys.
